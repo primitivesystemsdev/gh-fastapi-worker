@@ -10,15 +10,15 @@ This [GitHub CLI extension](https://docs.github.com/en/github-cli/github-cli/cre
 
 ## Install
 
-Use macOS or Linux with `env -S`, [GitHub CLI](https://cli.github.com/) and Python 3.11 to 3.14 with SQLite. Check that `python3` on your PATH is the interpreter you want. Review [the command](gh-fastapi-worker) and [the files it copies](report_jobs/) first.
+Use macOS or Linux with `env -S`, [GitHub CLI](https://cli.github.com/) and Python 3.11 to 3.14 with SQLite. Check that `python3` on your PATH is the interpreter you want. Review [the command](gh-fastapi-worker), [the comparison helper](compare_background.py) and [the files it copies](report_jobs/) first. Only `compare` needs FastAPI.
 
 Check `gh extension list`. For a new install, run this from a trusted directory using your usual GitHub CLI account. The download needs GitHub.
 
 ```sh
-gh extension install primitivesystemsdev/gh-fastapi-worker --pin v1.0.0
+gh extension install primitivesystemsdev/gh-fastapi-worker --pin v1.1.0
 ```
 
-Skip installation if you already have this version. If you have a different version or source, check its instructions before continuing.
+If you already have v1.1.0, skip installation. GitHub CLI may show a [short commit ID](skills/fastapi-background-tasks/SKILL.md#show-the-difference-locally). Version 1.0.0 still supports `demo`, `init` and `check`. For another version or source, check its instructions first.
 
 ## Try one job
 
@@ -33,6 +33,55 @@ A payment of 125 cents arrived. Can you explain it with invoices for 50 and 75 c
 ```
 
 The process that saves the job exits before the worker starts. The extension reads the pending request, runs the worker and checks the saved answer. It also checks that a second owner cannot read the first owner's answer. Each demo uses its own temporary queue and removes it on completion.
+
+## What happens if the process stops after FastAPI sends 202?
+
+If the process dies before the callback can do its work, can another process pick it up? Try both routes with the same payment.
+
+```sh
+gh fastapi-worker compare
+```
+
+This needs a trusted `python3` on your PATH with FastAPI and Pydantic 2. Or use [uv](https://docs.astral.sh/uv/) from a trusted directory to supply them for one run. Setup can download Python and dependencies.
+
+```sh
+uv run --isolated --no-project --python 3.13 --with fastapi==0.168.3 -- gh fastapi-worker compare
+```
+
+The two routes both send 202. Look at what the next process can read.
+
+```json
+{"backgroundTasks": {"status": 202, "normal": 2, "interrupted": null}, "worker": {"status": 202, "before": "pending", "after": "succeeded", "minimumInvoices": 2, "otherOwnerStatus": 404}}
+```
+
+- **`BackgroundTasks` runs normally.** The app returns 202, then the callback saves the answer, 2.
+- **`BackgroundTasks` stops early.** The app returns 202, then the callback calls `os._exit` before the calculation. No result is saved, so `interrupted` is `null`.
+- **The worker takes over.** [The bundled route](report_jobs/routes.py) saves the job and returns 202, then its process exits abruptly. A fresh process reads the job as pending and a separate worker finishes it. The owner gets 2. A different owner gets 404.
+
+[The helper](compare_background.py) calls a real FastAPI app through ASGI in temporary processes. It opens no port, reads no input from your current directory and never loads your app. It removes its temporary data on success. It does not test an HTTP server or a graceful shutdown.
+
+**Stay on `BackgroundTasks` for short, best-effort work you can afford to lose.** Choose a durable worker when accepted work must survive a process exit or the caller needs to read the answer later.
+
+## Ask a coding agent about BackgroundTasks
+
+> Can we afford to lose this callback if the process stops after sending 202? Help me decide from the code first. Ask before installing or running anything.
+
+The [project skill](skills/fastapi-background-tasks/SKILL.md) gives the agent a decision guide and the optional experiment above. You can read it without installing the extension.
+
+With GitHub CLI 2.94.0, preview the guide.
+
+```sh
+gh skill preview primitivesystemsdev/gh-fastapi-worker fastapi-background-tasks@v1.1.0
+```
+
+Check `gh skill list` in a trusted Git project for an existing copy. To install the guide for Codex, run the following commands. For Claude Code, replace `codex` with `claude-code` in both.
+
+```sh
+gh skill install primitivesystemsdev/gh-fastapi-worker fastapi-background-tasks --pin v1.1.0 --agent codex --scope project
+gh skill list --scope project --agent codex --json skillName,version,pinned
+```
+
+Look for `fastapi-background-tasks`, version `v1.1.0` and `"pinned":true`. This adds instructions to the project. To run the comparison, [install the extension](#install) separately.
 
 ## Add the worker to your app
 
@@ -74,7 +123,7 @@ If a response goes missing, read the original ID as the same authenticated owner
 
 ## Develop
 
-From this checkout, run the extension tests with just Python.
+Run the extension tests from this checkout. Run them once with plain Python and again with FastAPI and Pydantic 2 available to `python3` on PATH. Each run skips the case for the other environment.
 
 ```sh
 python3 -ISB -m unittest discover -s . -p test_extension.py -v
