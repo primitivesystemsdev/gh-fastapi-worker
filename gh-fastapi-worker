@@ -1,0 +1,246 @@
+#!/usr/bin/env -S python3 -ISB
+"""GitHub CLI extension: try, copy and check a small durable FastAPI worker."""
+
+import json
+import os
+import signal
+import stat
+import subprocess
+import sys
+import tempfile
+from contextlib import contextmanager
+
+PACKAGE = "report_jobs"
+REQUIRED = {
+    "LICENSE",
+    "__init__.py",
+    "__main__.py",
+    "calculation.py",
+    "jobs.py",
+    "routes.py",
+    "test_jobs.py",
+    "README.md",
+}
+MAX_BYTES = 256 * 1024
+# NONBLOCK keeps a planted named pipe from hanging the command.
+READ = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+
+HELP = """\
+Usage: gh fastapi-worker <command>
+
+Add a first durable background worker to a FastAPI app.
+
+Commands:
+  demo    Run one sample job with SQLite and a separate worker, then clean up
+  init    Create ./report_jobs without overwriting anything
+  check   Compare ./report_jobs with the bundled files without running them
+
+The demo does not start FastAPI or use HTTP.
+Requires Python 3.11-3.14 on macOS or Linux."""
+
+CREATED = """\
+Created report_jobs.
+Read report_jobs/README.md and review the router and tests.
+Run gh fastapi-worker check before you edit anything.
+No packages were installed and no queue was created."""
+
+# Process A: save the fixed sample batch and exit.
+SAVE = """
+import sys
+from report_jobs.jobs import Jobs
+jobs = Jobs(sys.argv[1])
+jobs.init()
+jobs.submit(1, "march", {"payment": 125, "invoices": [50, 75]})
+"""
+
+
+class Failure(Exception):
+    """An error message that is safe to show."""
+
+
+def write(fd, text):
+    # Unbuffered, so a closed or full output fails here instead of at exit.
+    data = (text + "\n").encode("utf-8", "backslashreplace")
+    while data:
+        n = os.write(fd, data)
+        if not n:
+            raise OSError("Short write")
+        data = data[n:]
+
+
+@contextmanager
+def open_folder(path):
+    folder = os.open(path, READ | os.O_DIRECTORY)
+    try:
+        yield folder
+    finally:
+        os.close(folder)
+
+
+def read_file(folder, name, limit):
+    with open(os.open(name, READ, dir_fd=folder), "rb") as file:
+        if not stat.S_ISREG(os.fstat(file.fileno()).st_mode):
+            raise OSError("Not a regular file")
+        data = file.read(limit + 1)
+    if len(data) > limit:
+        raise OSError("File too large")
+    return data
+
+
+def read_bundle():
+    # gh may run this through a symlink, so find the real installation first.
+    path = os.path.join(os.path.dirname(os.path.realpath(__file__)), PACKAGE)
+    try:
+        with open_folder(path) as folder:
+            names = sorted(os.listdir(folder))
+            if set(names) != REQUIRED:
+                raise OSError("Unexpected bundle")
+            return {name: read_file(folder, name, MAX_BYTES) for name in names}
+    except OSError:
+        raise Failure(
+            "The bundled files are incomplete or invalid. "
+            "Check your installation before continuing."
+        ) from None
+
+
+def write_files(path, bundle):
+    with open_folder(path) as folder:
+        for name, data in bundle.items():
+            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+            with open(os.open(name, flags, 0o600, dir_fd=folder), "wb") as file:
+                file.write(data)
+
+
+def check(bundle):
+    # Compare the eight files only. Custom files belong to the project.
+    current = PACKAGE
+    try:
+        with open_folder(PACKAGE) as folder:
+            for name, data in bundle.items():
+                current = f"{PACKAGE}/{name}"
+                if read_file(folder, name, len(data)) != data:
+                    raise OSError("Changed file")
+    except OSError:
+        raise Failure(f"{current} is missing, changed, linked or unreadable.") from None
+    return "report_jobs matches the eight bundled files. Extra files were ignored."
+
+
+def init(bundle):
+    try:
+        os.mkdir(PACKAGE, 0o700)
+    except FileExistsError:
+        raise Failure("report_jobs already exists. Nothing changed.") from None
+    except OSError:
+        raise Failure("Cannot create report_jobs here. Check write access.") from None
+    try:
+        write_files(PACKAGE, bundle)
+        check(bundle)
+    except (OSError, Failure, KeyboardInterrupt):
+        raise Failure(
+            "Setup did not finish. Nothing was removed. "
+            "Review the partial report_jobs before retrying."
+        ) from None
+    return CREATED
+
+
+def run_python(folder, *args):
+    # Ignore Python settings and site packages. Unlike -I, these flags still
+    # import from the working directory, which is the private demo folder.
+    result = subprocess.run(
+        [sys.executable, "-EsSB", *args],
+        check=False,
+        cwd=folder,
+        timeout=60,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    if result.returncode != 0:
+        raise Failure("A demo process failed. No result was confirmed.")
+
+
+def demo(bundle):
+    # Let a stop request unwind so the temporary folder is removed.
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    signal.signal(signal.SIGHUP, signal.default_int_handler)
+    with tempfile.TemporaryDirectory(prefix="gh-fastapi-worker-") as folder:
+        # Run the bytes already checked, not files that could change later.
+        package = os.path.join(folder, PACKAGE)
+        os.mkdir(package, 0o700)
+        write_files(package, bundle)
+        database = os.path.join(folder, "jobs.db")
+        run_python(folder, "-c", SAVE, database)
+
+        # Process B: this process first opens the queue after process A exits.
+        sys.path.insert(0, folder)
+        from report_jobs.jobs import Jobs
+
+        jobs = Jobs(database)
+        before = jobs.read(1, "march")
+        if before is None or before["state"] != "pending":
+            raise Failure("The demo job was not saved as pending.")
+
+        run_python(folder, "-m", PACKAGE, "work", database)
+        after = jobs.read(1, "march")
+        if after != {**before, "state": "succeeded", "result": {"minimumInvoices": 2}}:
+            raise Failure("The demo result was not the expected one.")
+        if jobs.read(2, "march") is not None:
+            raise Failure("The demo job was visible to another owner.")
+        with jobs.connect("ro") as db:
+            counts = db.execute(
+                "SELECT count(*), count(result) FROM app_jobs"
+            ).fetchone()
+        if counts != (1, 1):
+            raise Failure("The demo queue has an unexpected or pending job.")
+    return json.dumps(
+        {
+            "id": after["id"],
+            "before": before["state"],
+            "after": after["state"],
+            "minimumInvoices": after["result"]["minimumInvoices"],
+        }
+    )
+
+
+def run(args):
+    commands = {"demo": demo, "init": init, "check": check}
+    if args in ([], ["-h"], ["--help"]):
+        output = HELP
+    elif len(args) != 1 or args[0] not in commands:
+        return 2, "Unknown command or option. Run: gh fastapi-worker --help"
+    elif not (3, 11) <= sys.version_info[:2] <= (3, 14):
+        return 1, "Use Python 3.11 through 3.14 with SQLite."
+    else:
+        output = commands[args[0]](read_bundle())
+    try:
+        write(1, output)
+    except OSError:
+        return 1, "Cannot write to standard output."
+    return 0, None
+
+
+def main():
+    try:
+        status, error = run(sys.argv[1:])
+    except Failure as failure:
+        status, error = 1, str(failure)
+    except KeyboardInterrupt:
+        status, error = 1, "Interrupted."
+    except Exception:
+        status, error = (
+            1,
+            (
+                "Could not finish. Check temporary storage, disk space "
+                "and the Python installation."
+            ),
+        )
+    if error:
+        try:
+            write(2, f"Error: {error}")
+        except OSError:
+            pass
+    return status
+
+
+if __name__ == "__main__":
+    sys.exit(main())
