@@ -31,11 +31,13 @@ Usage: gh fastapi-worker <command>
 Add a first durable background worker to a FastAPI app.
 
 Commands:
-  demo    Run one sample job with SQLite and a separate worker, then clean up
-  init    Create ./report_jobs without overwriting anything
-  check   Compare ./report_jobs with the bundled files without running them
+  demo     Run one sample job with SQLite and a separate worker, then clean up
+  compare  Stop after a 202 and compare BackgroundTasks with a saved job
+  init     Create ./report_jobs without overwriting anything
+  check    Compare ./report_jobs with the bundled files without running them
 
-The demo does not start FastAPI or use HTTP.
+The demo needs only Python with SQLite.
+Only compare needs FastAPI and Pydantic 2 installed for python3.
 Requires Python 3.11-3.14 on macOS or Linux."""
 
 CREATED = """\
@@ -52,6 +54,18 @@ jobs = Jobs(sys.argv[1])
 jobs.init()
 jobs.submit(1, "march", {"payment": 125, "invoices": [50, 75]})
 """
+
+
+COMPARISON = {
+    "backgroundTasks": {"status": 202, "normal": 2, "interrupted": None},
+    "worker": {
+        "status": 202,
+        "before": "pending",
+        "after": "succeeded",
+        "minimumInvoices": 2,
+        "otherOwnerStatus": 404,
+    },
+}
 
 
 class Failure(Exception):
@@ -202,8 +216,42 @@ def demo(bundle):
     )
 
 
+def compare(bundle):
+    helper = "compare_background.py"
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    signal.signal(signal.SIGHUP, signal.default_int_handler)
+    try:
+        with open_folder(os.path.dirname(os.path.realpath(__file__))) as folder:
+            script = read_file(folder, helper, MAX_BYTES)
+    except OSError:
+        raise Failure("Check the installation of compare_background.py.") from None
+
+    with tempfile.TemporaryDirectory(prefix="gh-fastapi-compare-") as folder:
+        package = os.path.join(folder, PACKAGE)
+        os.mkdir(package, 0o700)
+        write_files(package, bundle)
+        write_files(folder, {helper: script})
+        # Allow installed packages here only. Ignore caller imports and settings.
+        result = subprocess.run(
+            [sys.executable, "-IB", os.path.join(folder, helper)],
+            cwd=folder,
+            env={},
+            timeout=50,
+            check=False,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+        )
+    if result.returncode == 3:
+        raise Failure("Use a trusted python3 with FastAPI and Pydantic 2 for compare.")
+    expected = json.dumps(COMPARISON)
+    if result.returncode != 0 or result.stdout != (expected + "\n").encode():
+        raise Failure("The comparison did not produce the expected report.")
+    return result.stdout.decode().rstrip("\n")
+
+
 def run(args):
-    commands = {"demo": demo, "init": init, "check": check}
+    commands = {"demo": demo, "compare": compare, "init": init, "check": check}
     if args in ([], ["-h"], ["--help"]):
         output = HELP
     elif len(args) != 1 or args[0] not in commands:
@@ -226,7 +274,7 @@ def main():
         status, error = 1, str(failure)
     except KeyboardInterrupt:
         status, error = 1, "Interrupted."
-    except Exception:
+    except Exception:  # noqa: BLE001 - hide private paths at the CLI boundary
         status, error = (
             1,
             (

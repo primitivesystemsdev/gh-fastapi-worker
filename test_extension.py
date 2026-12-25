@@ -1,4 +1,4 @@
-"""Black-box acceptance tests; run beside gh-fastapi-worker and report_jobs/."""
+"""Run these acceptance tests from the extension checkout."""
 
 import hashlib
 import json
@@ -45,6 +45,8 @@ class ExtensionTests(unittest.TestCase):
             ignore=shutil.ignore_patterns("__pycache__"),
         )
         shutil.copy2(HERE / TOOL, self.deploy / TOOL)
+        self.helper = self.deploy / "compare_background.py"
+        shutil.copy2(HERE / self.helper.name, self.helper)
         self.bundle = snapshot(self.deploy / PACKAGE)
         self.temp = self.root / "temporary files"
         self.temp.mkdir()
@@ -68,6 +70,9 @@ class ExtensionTests(unittest.TestCase):
             "tempfile",
             "argparse",
             "app_jobs",
+            "fastapi",
+            "pydantic",
+            "compare_background",
         ):
             (folder / f"{name}.py").write_text(self.hostile)
         return folder
@@ -109,6 +114,46 @@ class ExtensionTests(unittest.TestCase):
         self.assertEqual(list(self.temp.iterdir()), [], "demo data was retained")
         self.assertEqual(snapshot(self.deploy / PACKAGE), self.bundle)
 
+    def has_fastapi(self):
+        """Probe the python3 the tool will use, ignoring caller code."""
+        probe = subprocess.run(
+            [
+                "python3",
+                "-IBc",
+                "import fastapi, pydantic; assert pydantic.VERSION.startswith('2.')",
+            ],
+            env=self.env,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            check=False,
+            timeout=30,
+        )
+        return probe.returncode == 0
+
+    def compare(self):
+        """Run compare beside a hostile package and an inert queue."""
+        package = self.cwd / PACKAGE
+        package.mkdir(exist_ok=True)
+        for name in ("__init__.py", "jobs.py", "routes.py"):
+            (package / name).write_text(self.hostile)
+        (self.cwd / "jobs.db").write_text(MARKER)
+        before = snapshot(self.cwd), snapshot(self.deploy)
+        result = self.run_tool("compare")
+        self.assertEqual((snapshot(self.cwd), snapshot(self.deploy)), before)
+        self.assertEqual(list(self.temp.iterdir()), [], "compare data was retained")
+        return result
+
+    def compare_fails(self):
+        result = self.compare()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "")
+        self.assertEqual(len(result.stderr.splitlines()), 1, result.stderr)
+        self.assertNotIn("--help", result.stderr, "compare was not recognized")
+        self.assertNotRegex(result.stderr, r"\wError|Errno")
+        for private in {str(self.root), str(self.root.resolve())}:
+            self.assertNotIn(private, result.stderr)
+        return result.stderr
+
     def initialized_copy(self):
         """Return a new caller's package, copied from one init."""
         if not (self.cwd / PACKAGE).exists():
@@ -131,7 +176,7 @@ class ExtensionTests(unittest.TestCase):
         for args in ((), ("-h",), ("--help",)):
             with self.subTest(args=args):
                 output = self.succeeds(*args)
-                for command in ("demo", "init", "check"):
+                for command in ("demo", "init", "check", "compare"):
                     self.assertIn(command, output)
 
     def test_malformed_arguments(self):
@@ -145,6 +190,8 @@ class ExtensionTests(unittest.TestCase):
             ("init", str(self.cwd / MARKER)),
             ("check", "extra"),
             ("init", "check"),
+            ("compare", "--json"),
+            ("compare", str(self.cwd / MARKER)),
         ):
             with self.subTest(args=args):
                 self.fails(2, *args)
@@ -253,6 +300,54 @@ class ExtensionTests(unittest.TestCase):
         self.deploy = self.root
         (self.deploy / TOOL).symlink_to(shortcut)
         self.assertEqual(json.loads(self.succeeds("demo")), EXPECTED)
+
+    def test_compare_with_fastapi(self):
+        if not self.has_fastapi():
+            self.skipTest("FastAPI and Pydantic v2 are not installed")
+        result = self.compare()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, "")
+        self.assertEqual(len(result.stdout.splitlines()), 1)
+        self.assertEqual(
+            json.loads(result.stdout),
+            {
+                "backgroundTasks": {"status": 202, "normal": 2, "interrupted": None},
+                "worker": {
+                    "status": 202,
+                    "before": "pending",
+                    "after": "succeeded",
+                    "minimumInvoices": 2,
+                    "otherOwnerStatus": 404,
+                },
+            },
+        )
+
+    def test_compare_without_fastapi(self):
+        if self.has_fastapi():
+            self.skipTest("FastAPI and Pydantic v2 are installed")
+        self.assertIn("FastAPI", self.compare_fails())
+
+    def test_compare_rejects_broken_helper(self):
+        # Order matters: the last two cases replace the file itself.
+        for label, change in {
+            "raises": lambda p: p.write_text(f"raise RuntimeError({MARKER!r})\n"),
+            "syntax error": lambda p: p.write_text(f"def broken( # {MARKER}\n"),
+            "empty": lambda p: p.write_text(""),
+            "wrong output": lambda p: p.write_text(f"print({MARKER!r})\n"),
+            "other report": lambda p: p.write_text("print({})\n"),
+            "missing": lambda p: p.unlink(),
+            "directory": lambda p: p.mkdir(),
+        }.items():
+            with self.subTest(label):
+                change(self.helper)
+                self.compare_fails()
+
+    def test_other_modes_work_without_helper(self):
+        self.helper.unlink()
+        self.succeeds("--help")
+        self.demo_succeeds()
+        self.succeeds("init")
+        self.assertIn("matches", self.succeeds("check"))
 
 
 if __name__ == "__main__":
