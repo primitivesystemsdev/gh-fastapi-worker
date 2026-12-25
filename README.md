@@ -6,19 +6,19 @@ Can a customer close the app after handing you a slow calculation? Save the appr
 gh fastapi-worker demo
 ```
 
-This [GitHub CLI extension](https://docs.github.com/en/github-cli/github-cli/creating-github-cli-extensions) includes an editable FastAPI router and a worker. The demo needs only Python and SQLite. It uses no network, model or web server.
+This [GitHub CLI extension](https://docs.github.com/en/github-cli/github-cli/creating-github-cli-extensions) includes an editable FastAPI router and a worker. The demo needs only Python and SQLite. It uses no network, model or web server. You can also [compare BackgroundTasks and a saved job in your browser](https://primitivesystemsdev.github.io/examples/fastapi/) or [start a worker that waits for new jobs](#wait-for-a-new-request).
 
 ## Install
 
-Use macOS or Linux with `env -S`, [GitHub CLI](https://cli.github.com/) and Python 3.11 to 3.14 with SQLite. Check that `python3` on your PATH is the interpreter you want. Review [the command](gh-fastapi-worker), [the comparison helper](compare_background.py) and [the files it copies](report_jobs/) first. Only `compare` needs FastAPI.
+Use macOS or Linux with `env -S`, [GitHub CLI](https://cli.github.com/) and Python 3.11 to 3.14 with SQLite. Check that `python3` on your PATH is the interpreter you want. Review [the command](gh-fastapi-worker), [the comparison helper](compare_background.py), [the optional worker](run_worker.py) and [the files it copies](report_jobs/) first. Only `compare` needs FastAPI.
 
 Check `gh extension list`. For a new install, run this from a trusted directory using your usual GitHub CLI account. The download needs GitHub.
 
 ```sh
-gh extension install primitivesystemsdev/gh-fastapi-worker --pin v1.1.0
+gh extension install primitivesystemsdev/gh-fastapi-worker --pin v1.2.0
 ```
 
-If you already have v1.1.0, skip installation. GitHub CLI may show a [short commit ID](skills/fastapi-background-tasks/SKILL.md#show-the-difference-locally). Version 1.0.0 still supports `demo`, `init` and `check`. For another version or source, check its instructions first.
+If you already have v1.2.0, skip installation. GitHub CLI may show a [short commit ID](skills/fastapi-background-tasks/SKILL.md#check-the-source-first). Version 1.1.0 added `compare`. Version 1.0.0 still supports `demo`, `init` and `check`. For another version or source, check its instructions first.
 
 ## Try one job
 
@@ -71,17 +71,17 @@ The [project skill](skills/fastapi-background-tasks/SKILL.md) gives the agent a 
 With GitHub CLI 2.94.0, preview the guide.
 
 ```sh
-gh skill preview primitivesystemsdev/gh-fastapi-worker fastapi-background-tasks@v1.1.0
+gh skill preview primitivesystemsdev/gh-fastapi-worker fastapi-background-tasks@v1.2.0
 ```
 
 Check `gh skill list` in a trusted Git project for an existing copy. To install the guide for Codex, run the following commands. For Claude Code, replace `codex` with `claude-code` in both.
 
 ```sh
-gh skill install primitivesystemsdev/gh-fastapi-worker fastapi-background-tasks --pin v1.1.0 --agent codex --scope project
+gh skill install primitivesystemsdev/gh-fastapi-worker fastapi-background-tasks --pin v1.2.0 --agent codex --scope project
 gh skill list --scope project --agent codex --json skillName,version,pinned
 ```
 
-Look for `fastapi-background-tasks`, version `v1.1.0` and `"pinned":true`. This adds instructions to the project. To run the comparison, [install the extension](#install) separately.
+Look for `fastapi-background-tasks`, version `v1.2.0` and `"pinned":true`. This adds instructions to the project. To run the comparison, [install the extension](#install) separately.
 
 ## Add the worker to your app
 
@@ -97,6 +97,80 @@ gh fastapi-worker check
 `init` creates a new `report_jobs/` folder. It stops if that path exists. It leaves your app files, packages and databases alone. After an interruption, inspect any partial folder before continuing.
 
 `check` compares the eight files without importing your project. Other files are ignored. A mismatch after you edit the calculation is expected. It tells you that the files differ from this version of the extension. Keep your changes and the version that owns any pending jobs.
+
+### Wait for a new request
+
+The `work` command in [report_jobs](report_jobs/README.md) looks for one job and exits. To have a worker ready before a request comes in, add [run_worker.py](run_worker.py) after `init` and before editing the files.
+
+```sh
+gh fastapi-worker add-runner &&
+gh fastapi-worker check-runner
+```
+
+`add-runner` creates one file. It stops if the path exists. Both commands compare the eight original files, and `check-runner` also compares the copy of `run_worker.py`. Neither opens a queue or starts a worker.
+
+**Run one worker per queue.** It can take approved work from **every owner** with a job in that file. There is no lock to keep a second worker out. Only use a private directory on persistent local disk with a calculation that is safe to repeat.
+
+#### Try it in two terminals
+
+Use the private trial directory where you just ran the four setup commands. Review the copied code first. Open the same directory in both terminals. This example uses Python's standard library. You don't need to start a web server.
+
+In terminal A, create a fresh sample queue once in Bash or Zsh. If you already submitted work, skip setup and [check the original receipt](#read-the-sample-receipt).
+
+```sh
+if [[ -n ${REPORT_DB:-} ]]; then
+  echo 'REPORT_DB already set. Check the original queue.'
+else
+  sample=$(mktemp -d "$HOME/worker-sample.XXXXXX") &&
+    export REPORT_DB="$sample/jobs.sqlite" &&
+    python3 -EBS -m report_jobs init "$REPORT_DB" &&
+    printf 'export REPORT_DB=%q\n' "$REPORT_DB"
+fi
+```
+
+Continue only after `Created the queue.` Save the printed `export` line and paste it into a fresh terminal B. Both terminals now point to the same private file.
+
+In terminal A, wait for one job.
+
+```sh
+python3 -EBS run_worker.py "$REPORT_DB" --max-jobs 1
+```
+
+Wait for `Ready for approved jobs.` The worker checks about once a second. It can wait indefinitely.
+
+In terminal B, if you approve matching the sample payment of 125 cents to invoices of 50 and 75 cents, send it once. This stands in for your app's submission after sign-in and approval.
+
+```sh
+python3 -EBS - "$REPORT_DB" <<'PY'
+import sys
+from report_jobs.jobs import Jobs
+print(Jobs(sys.argv[1]).submit(1, "march", {"payment": 125, "invoices": [50, 75]}))
+PY
+```
+
+#### Read the sample receipt
+
+Even if you missed the reply, you can read the original request. From the same directory with the saved `REPORT_DB` set, run this in terminal B.
+
+```sh
+python3 -EBS - "$REPORT_DB" <<'PY'
+import sys
+from report_jobs.jobs import Jobs
+print(Jobs(sys.argv[1]).read(1, "march"))
+PY
+```
+
+After terminal A prints `Stopped. 1 job completed.`, look for `'state': 'succeeded'` and `'result': {'minimumInvoices': 2}`. If it still says `pending`, check terminal A. For a missing or unexpected result, check the original path, owner, ID, input digest and revision. Never create a queue or submit again to recover a request.
+
+#### Keep taking work
+
+For an existing queue where the operator wants the worker to keep taking approved jobs, use this **instead** of the one-job command.
+
+```sh
+python3 -EBS run_worker.py "$REPORT_DB" --until-stopped
+```
+
+Ctrl+C or SIGTERM asks the worker to finish its current calculation and exit. Wait for it to stop before starting another. On error, keep the original file, journal and release together and [check the saved work](report_jobs/README.md#recover-work-left-by-an-upgrade).
 
 ### Run the FastAPI tests
 
@@ -127,8 +201,11 @@ Run the extension tests from this checkout. Run them once with plain Python and 
 
 ```sh
 python3 -ISB -m unittest discover -s . -p test_extension.py -v
+python3 -EBS -m unittest -v test_run_worker
 ```
 
 ## Source and license
 
 This extension, its tests and the bundled example use the [MIT license](LICENSE). The eight files in `report_jobs/` come from the [Primitive Systems FastAPI example](https://github.com/primitivesystemsdev/examples/tree/e7022e4e3ef4ad685e4cecf460e90905d4d80e37/python/first_worker/app_jobs) and its [license](https://github.com/primitivesystemsdev/examples/blob/e7022e4e3ef4ad685e4cecf460e90905d4d80e37/python/LICENSE). The [source README](https://github.com/primitivesystemsdev/examples/blob/e7022e4e3ef4ad685e4cecf460e90905d4d80e37/README.md#license) lists the Python files covered by that notice.
+
+[run_worker.py](run_worker.py) and [test_run_worker.py](test_run_worker.py) come from [our FastAPI starter](https://github.com/primitivesystemsdev/fastapi-background-worker/tree/1a832dbaf0989403a30b15d0c7a11004501f9fc7) under the [same license](https://github.com/primitivesystemsdev/fastapi-background-worker/blob/1a832dbaf0989403a30b15d0c7a11004501f9fc7/LICENSE).

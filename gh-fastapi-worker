@@ -1,6 +1,7 @@
 #!/usr/bin/env -S python3 -ISB
 """GitHub CLI extension: try, copy and check a small durable FastAPI worker."""
 
+import hashlib
 import json
 import os
 import signal
@@ -21,6 +22,8 @@ REQUIRED = {
     "test_jobs.py",
     "README.md",
 }
+RUNNER = "run_worker.py"
+RUNNER_SHA256 = "1112f3635b8025a57a43af3c18a4788de53f586787526d1016516210d1191068"
 MAX_BYTES = 256 * 1024
 # NONBLOCK keeps a planted named pipe from hanging the command.
 READ = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
@@ -31,11 +34,15 @@ Usage: gh fastapi-worker <command>
 Add a first durable background worker to a FastAPI app.
 
 Commands:
-  demo     Run one sample job with SQLite and a separate worker, then clean up
-  compare  Stop after a 202 and compare BackgroundTasks with a saved job
-  init     Create ./report_jobs without overwriting anything
-  check    Compare ./report_jobs with the bundled files without running them
+  demo          Run one sample job with SQLite and a separate worker, then clean up
+  compare       Stop after a 202 and compare BackgroundTasks with a saved job
+  init          Create ./report_jobs without overwriting anything
+  check         Compare ./report_jobs with the bundled files without running them
+  add-runner    Add ./run_worker.py for ongoing work without starting it
+  check-runner  Compare ./report_jobs and ./run_worker.py without running them
 
+The runner commands need an unedited ./report_jobs and never open a queue.
+Run only one worker per existing approved queue, across all owners.
 The demo needs only Python with SQLite.
 Only compare needs FastAPI and Pydantic 2 installed for python3.
 Requires Python 3.11-3.14 on macOS or Linux."""
@@ -45,6 +52,13 @@ Created report_jobs.
 Read report_jobs/README.md and review the router and tests.
 Run gh fastapi-worker check before you edit anything.
 No packages were installed and no queue was created."""
+
+ADDED = """\
+Added run_worker.py. No worker was started and no queue was opened.
+After review, the operator can run it here on an existing approved queue:
+  python3 -EBS run_worker.py ABSOLUTE_DB_PATH --max-jobs N
+  python3 -EBS run_worker.py ABSOLUTE_DB_PATH --until-stopped
+Choose one. Run only one worker per queue, across all owners."""
 
 # Process A: save the fixed sample batch and exit.
 SAVE = """
@@ -157,6 +171,50 @@ def init(bundle):
     return CREATED
 
 
+def read_runner():
+    try:
+        with open_folder(os.path.dirname(os.path.realpath(__file__))) as folder:
+            data = read_file(folder, RUNNER, MAX_BYTES)
+        if hashlib.sha256(data).hexdigest() != RUNNER_SHA256:
+            raise OSError("Unexpected runner")
+    except OSError:
+        raise Failure(
+            "The installed run_worker.py is missing or invalid. "
+            "Check your installation before continuing."
+        ) from None
+    return data
+
+
+def check_runner(bundle):
+    check(bundle)
+    runner = read_runner()
+    try:
+        with open_folder(".") as folder:
+            if read_file(folder, RUNNER, len(runner)) != runner:
+                raise OSError("Changed file")
+    except OSError:
+        raise Failure(
+            "run_worker.py is missing, changed, linked or unreadable."
+        ) from None
+    return "report_jobs and run_worker.py match the installed files. Nothing was run."
+
+
+def add_runner(bundle):
+    check(bundle)
+    runner = read_runner()
+    try:
+        write_files(".", {RUNNER: runner})
+        check_runner(bundle)
+    except FileExistsError:
+        raise Failure("run_worker.py already exists. Nothing changed.") from None
+    except (OSError, Failure, KeyboardInterrupt):
+        raise Failure(
+            "Adding the runner did not finish. Nothing was removed. "
+            "Check write access and review any partial run_worker.py before retrying."
+        ) from None
+    return ADDED
+
+
 def run_python(folder, *args):
     # Ignore Python settings and site packages. Unlike -I, these flags still
     # import from the working directory, which is the private demo folder.
@@ -251,7 +309,14 @@ def compare(bundle):
 
 
 def run(args):
-    commands = {"demo": demo, "compare": compare, "init": init, "check": check}
+    commands = {
+        "demo": demo,
+        "compare": compare,
+        "init": init,
+        "check": check,
+        "add-runner": add_runner,
+        "check-runner": check_runner,
+    }
     if args in ([], ["-h"], ["--help"]):
         output = HELP
     elif len(args) != 1 or args[0] not in commands:

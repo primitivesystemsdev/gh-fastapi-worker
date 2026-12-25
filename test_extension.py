@@ -12,6 +12,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 TOOL, PACKAGE = "gh-fastapi-worker", "report_jobs"
+RUNNER = "run_worker.py"
+RUNNER_SHA256 = "1112f3635b8025a57a43af3c18a4788de53f586787526d1016516210d1191068"
 MARKER = "PRIVATE-MARKER-7f3a"
 EXPECTED = {
     "id": "march",
@@ -65,6 +67,7 @@ class ExtensionTests(unittest.TestCase):
         folder = Path(tempfile.mkdtemp(prefix="caller project ", dir=self.root))
         for name in (
             "sitecustomize",
+            "hashlib",
             "json",
             "sqlite3",
             "tempfile",
@@ -160,6 +163,19 @@ class ExtensionTests(unittest.TestCase):
             self.succeeds("init")
         return Path(shutil.copytree(self.cwd / PACKAGE, self.caller() / PACKAGE))
 
+    def install_runner(self):
+        """Deploy the optional runner. Other tests run without it."""
+        source = self.deploy / RUNNER
+        shutil.copy2(HERE / RUNNER, source)
+        source.chmod(0o644)  # the project copy must not inherit this mode
+        self.assertEqual(snapshot(self.deploy)[RUNNER], RUNNER_SHA256)
+        return source
+
+    def refuses(self, command, cwd):
+        before = snapshot(self.root)
+        self.fails(1, command, cwd=cwd)
+        self.assertEqual(snapshot(self.root), before)
+
     def test_deployment(self):
         with (HERE / TOOL).open("rb") as file:
             self.assertEqual(
@@ -192,6 +208,11 @@ class ExtensionTests(unittest.TestCase):
             ("init", "check"),
             ("compare", "--json"),
             ("compare", str(self.cwd / MARKER)),
+            ("add-runner", str(self.cwd / MARKER)),
+            ("check-runner", "--json"),
+            ("add-runner", "check-runner"),
+            ("add-run",),
+            ("check-run",),
         ):
             with self.subTest(args=args):
                 self.fails(2, *args)
@@ -257,13 +278,13 @@ class ExtensionTests(unittest.TestCase):
         queue.chmod(0o600)
         self.assertEqual(snapshot(package), before)
 
-    def test_check_rejects_each_altered_file(self):
+    def alterations(self):
         def link(path):
             target = path.parent.parent / "identical copy"
             path.rename(target)
             path.symlink_to(target)
 
-        changes = {
+        return {
             "missing": lambda p: p.unlink(),
             "appended": lambda p: p.write_bytes(p.read_bytes() + self.hostile.encode()),
             "same size": lambda p: p.write_bytes(
@@ -274,8 +295,10 @@ class ExtensionTests(unittest.TestCase):
             "fifo": lambda p: (p.unlink(), os.mkfifo(p)),
             "oversized": lambda p: os.truncate(p, 2 << 20),
         }
+
+    def test_check_rejects_each_altered_file(self):
         for name in self.bundle:
-            for label, change in changes.items():
+            for label, change in self.alterations().items():
                 with self.subTest(name=name, change=label):
                     package = self.initialized_copy()
                     change(package / name)
@@ -348,6 +371,94 @@ class ExtensionTests(unittest.TestCase):
         self.demo_succeeds()
         self.succeeds("init")
         self.assertIn("matches", self.succeeds("check"))
+
+    def test_runner_add_and_check(self):
+        self.install_runner()
+        project = self.initialized_copy().parent
+        self.assertFalse((self.cwd / RUNNER).exists(), "init added the runner")
+        (project / "main.py").write_text(self.hostile)
+        (project / "jobs.db").write_text(MARKER)
+        target = project / RUNNER
+        before = snapshot(self.root)
+        self.fails(2, "add-runner", "extra", cwd=project)
+        self.assertEqual(snapshot(self.root), before)
+        self.succeeds("add-runner", cwd=project)
+        before[str(target.relative_to(self.root))] = RUNNER_SHA256
+        self.assertEqual(snapshot(self.root), before)
+        info = target.stat()
+        self.assertEqual(info.st_mode & 0o7777, 0o600)
+        self.succeeds("check-runner", cwd=project)
+        self.assertEqual(snapshot(self.root), before)
+        after = target.stat()
+        for field in ("st_ino", "st_mode", "st_mtime_ns"):
+            self.assertEqual(getattr(after, field), getattr(info, field))
+
+    def test_add_runner_never_overwrites(self):
+        source = self.install_runner()
+        for label, create in {
+            "identical file": lambda p: shutil.copy2(source, p),
+            "user file": lambda p: p.write_text(self.hostile),
+            "directory": lambda p: p.mkdir(),
+            "link": lambda p: p.symlink_to(source),
+            "dangling link": lambda p: p.symlink_to(self.root / "absent"),
+        }.items():
+            with self.subTest(label):
+                project = self.initialized_copy().parent
+                create(project / RUNNER)
+                self.refuses("add-runner", project)
+
+    def test_runner_commands_require_original_setup(self):
+        source, same_size = self.install_runner(), self.alterations()["same size"]
+        changes = {n: lambda p, n=n: same_size(p / n) for n in self.bundle}
+        changes["missing file"] = lambda p: (p / "README.md").unlink()
+        changes["missing setup"] = shutil.rmtree
+        changes["linked setup"] = lambda p: p.symlink_to(p.rename(p.parent / "moved"))
+        for command in ("add-runner", "check-runner"):
+            for label, change in changes.items():
+                with self.subTest(command=command, change=label):
+                    package = self.initialized_copy()
+                    if command == "check-runner":
+                        shutil.copy2(source, package.parent / RUNNER)
+                    change(package)
+                    self.refuses(command, package.parent)
+
+    def test_check_runner_rejects_altered_copy(self):
+        self.install_runner()
+        for label, change in self.alterations().items():
+            with self.subTest(label):
+                project = self.initialized_copy().parent
+                self.succeeds("add-runner", cwd=project)
+                change(project / RUNNER)
+                self.refuses("check-runner", project)
+        if os.geteuid():  # root can read any mode
+            project = self.initialized_copy().parent
+            self.succeeds("add-runner", cwd=project)
+            (project / RUNNER).chmod(0)
+            self.fails(1, "check-runner", cwd=project)
+
+    def test_runner_commands_reject_bad_installed_source(self):
+        source = self.install_runner()
+        empty, added = (self.initialized_copy().parent for _ in range(2))
+        self.succeeds("add-runner", cwd=added)
+        for change in (lambda: source.write_text(self.hostile), source.unlink):
+            change()
+            self.refuses("add-runner", empty)
+            self.refuses("check-runner", added)
+        # Matching each other is not enough: both differ from the reviewed file.
+        for path in (source, added / RUNNER):
+            path.write_text(self.hostile)
+        self.refuses("check-runner", added)
+        self.succeeds("check", cwd=added)
+
+    def test_runner_through_a_link(self):
+        self.install_runner()
+        self.succeeds("init")
+        (self.root / TOOL).symlink_to(self.deploy / TOOL)
+        (self.root / RUNNER).write_text(self.hostile)  # decoy beside the link
+        self.deploy = self.root
+        self.succeeds("add-runner")
+        self.assertEqual(snapshot(self.cwd)[RUNNER], RUNNER_SHA256)
+        self.succeeds("check-runner")
 
 
 if __name__ == "__main__":
