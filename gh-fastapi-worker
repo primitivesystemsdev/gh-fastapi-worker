@@ -30,6 +30,7 @@ READ = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
 
 HELP = """\
 Usage: gh fastapi-worker <command>
+       primitive-fastapi-worker <command> (via uvx)
 
 Add a first durable background worker to a FastAPI app.
 
@@ -44,14 +45,14 @@ Commands:
 The runner commands need an unedited ./report_jobs and never open a queue.
 Run only one worker per existing approved queue, across all owners.
 The demo needs only Python with SQLite.
-Only compare needs FastAPI and Pydantic 2 installed for python3.
+Only compare needs FastAPI and Pydantic 2 in the tool's Python environment.
 Requires Python 3.11-3.14 on macOS or Linux."""
 
 CREATED = """\
 Created report_jobs.
 Read report_jobs/README.md and review the router and tests.
-Run gh fastapi-worker check before you edit anything.
-No packages were installed and no queue was created."""
+Run the check command with this same tool before you edit anything.
+No packages were installed in your app and no queue was created."""
 
 ADDED = """\
 Added run_worker.py. No worker was started and no queue was opened.
@@ -121,6 +122,11 @@ def read_bundle():
     try:
         with open_folder(path) as folder:
             names = sorted(os.listdir(folder))
+            # Installers can precompile the wheel. Never open or copy cached code.
+            if "__pycache__" in names:
+                cache = os.stat("__pycache__", dir_fd=folder, follow_symlinks=False)
+                if stat.S_ISDIR(cache.st_mode):
+                    names.remove("__pycache__")
             if set(names) != REQUIRED:
                 raise OSError("Unexpected bundle")
             return {name: read_file(folder, name, MAX_BYTES) for name in names}
@@ -301,7 +307,10 @@ def compare(bundle):
             stderr=subprocess.DEVNULL,
         )
     if result.returncode == 3:
-        raise Failure("Use a trusted python3 with FastAPI and Pydantic 2 for compare.")
+        raise Failure(
+            "Use a trusted python3 with FastAPI and Pydantic 2 for compare. "
+            "For uvx or uv tool run, add --with fastapi==0.168.3 before primitive-fastapi-worker."
+        )
     expected = json.dumps(COMPARISON)
     if result.returncode != 0 or result.stdout != (expected + "\n").encode():
         raise Failure("The comparison did not produce the expected report.")
@@ -320,7 +329,7 @@ def run(args):
     if args in ([], ["-h"], ["--help"]):
         output = HELP
     elif len(args) != 1 or args[0] not in commands:
-        return 2, "Unknown command or option. Run: gh fastapi-worker --help"
+        return 2, "Unknown command or option. Try this tool with --help."
     elif not (3, 11) <= sys.version_info[:2] <= (3, 14):
         return 1, "Use Python 3.11 through 3.14 with SQLite."
     else:

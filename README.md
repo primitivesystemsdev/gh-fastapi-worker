@@ -8,6 +8,30 @@ gh fastapi-worker demo
 
 This [GitHub CLI extension](https://docs.github.com/en/github-cli/github-cli/creating-github-cli-extensions) includes an editable FastAPI router and a worker. The demo needs only Python and SQLite. It uses no network, model or web server. You can also [compare BackgroundTasks and a saved job in your browser](https://primitivesystemsdev.github.io/examples/fastapi/) or [start a worker that waits for new jobs](#wait-for-a-new-request).
 
+## Try it without GitHub CLI
+
+On macOS or Linux, review [the command](gh-fastapi-worker) and [the files it runs](report_jobs/). With Python 3.11 through 3.14 and SQLite, run `python3 -ISB ./gh-fastapi-worker demo` from the checkout. If you use [uvx](https://docs.astral.sh/uv/guides/tools/), run this from the folder containing [pyproject.toml](pyproject.toml).
+
+```sh
+uvx --isolated --python 3.14 --from . primitive-fastapi-worker demo
+```
+
+Both paths run the [same demo](#try-one-job) and remove its temporary queue. The first uvx run can download Python and build dependencies. It leaves your app environment alone.
+
+Want to close the terminal and read the same receipt later? From the checkout, use Bash or Zsh to copy the worker and runner to a new private directory. This step creates no queue.
+
+```sh
+worker_source="$PWD"
+trial=$(mktemp -d "$HOME/invoice-trial.XXXXXX") && (
+  cd "$trial" || exit 1
+  for step in init check add-runner check-runner; do
+    uvx --isolated --python 3.14 --from "$worker_source" primitive-fastapi-worker "$step" || exit 1
+  done
+) && printf 'Worker files ready in %s\n' "$trial"
+```
+
+Only after `Worker files ready`, [try it in two terminals](#try-it-in-two-terminals) in the printed folder. Those commands use your own `python3` with SQLite. Save the original queue path so you can [read the receipt](#read-the-sample-receipt) without sending a second job.
+
 ## Install
 
 Use macOS or Linux with `env -S`, [GitHub CLI](https://cli.github.com/) and Python 3.11 to 3.14 with SQLite. Check that `python3` on your PATH is the interpreter you want. Review [the command](gh-fastapi-worker), [the comparison helper](compare_background.py), [the optional worker](run_worker.py) and [the files it copies](report_jobs/) first. Only `compare` needs FastAPI.
@@ -15,10 +39,10 @@ Use macOS or Linux with `env -S`, [GitHub CLI](https://cli.github.com/) and Pyth
 Check `gh extension list`. For a new install, run this from a trusted directory using your usual GitHub CLI account. The download needs GitHub.
 
 ```sh
-gh extension install primitivesystemsdev/gh-fastapi-worker --pin v1.2.0
+gh extension install primitivesystemsdev/gh-fastapi-worker --pin v1.3.0
 ```
 
-If you already have v1.2.0, skip installation. GitHub CLI may show a [short commit ID](skills/fastapi-background-tasks/SKILL.md#check-the-source-first). Version 1.1.0 added `compare`. Version 1.0.0 still supports `demo`, `init` and `check`. For another version or source, check its instructions first.
+Skip installation if you have v1.3.0. The same GitHub CLI commands work on v1.2.0. Use a separate v1.3.0 checkout for the uvx commands. GitHub CLI may show a [short commit ID](skills/fastapi-background-tasks/SKILL.md#check-the-source-first). Version 1.1.0 added `compare`. Version 1.0.0 still supports `demo`, `init` and `check`. For another version or source, check its instructions first.
 
 ## Try one job
 
@@ -48,6 +72,17 @@ This needs a trusted `python3` on your PATH with FastAPI and Pydantic 2. Or use 
 uv run --isolated --no-project --python 3.13 --with fastapi==0.168.3 -- gh fastapi-worker compare
 ```
 
+Without GitHub CLI, run this from the [reviewed worker checkout](#try-it-without-github-cli).
+
+```sh
+uv tool run --isolated --python 3.14 --from . --with fastapi==0.168.3 \
+  primitive-fastapi-worker compare
+```
+
+From an existing app, replace `.` after `--from` with the quoted absolute path to the worker checkout. Even with your app’s virtual environment active, `uv tool run` and `uvx` use a separate environment. `--with` supplies FastAPI there. It leaves your app’s `pyproject.toml`, `uv.lock` and `.venv` alone.
+
+To use your app’s installed FastAPI and Pydantic 2 instead, run `"/path/to/app/.venv/bin/python" -ISB ./gh-fastapi-worker compare` from the worker checkout with the path to your trusted interpreter.
+
 The two routes both send 202. Look at what the next process can read.
 
 ```json
@@ -71,17 +106,17 @@ The [project skill](skills/fastapi-background-tasks/SKILL.md) gives the agent a 
 With GitHub CLI 2.94.0, preview the guide.
 
 ```sh
-gh skill preview primitivesystemsdev/gh-fastapi-worker fastapi-background-tasks@v1.2.0
+gh skill preview primitivesystemsdev/gh-fastapi-worker fastapi-background-tasks@v1.3.0
 ```
 
 Check `gh skill list` in a trusted Git project for an existing copy. To install the guide for Codex, run the following commands. For Claude Code, replace `codex` with `claude-code` in both.
 
 ```sh
-gh skill install primitivesystemsdev/gh-fastapi-worker fastapi-background-tasks --pin v1.2.0 --agent codex --scope project
+gh skill install primitivesystemsdev/gh-fastapi-worker fastapi-background-tasks --pin v1.3.0 --agent codex --scope project
 gh skill list --scope project --agent codex --json skillName,version,pinned
 ```
 
-Look for `fastapi-background-tasks`, version `v1.2.0` and `"pinned":true`. This adds instructions to the project. To run the comparison, [install the extension](#install) separately.
+Look for `fastapi-background-tasks`, version `v1.3.0` and `"pinned":true`. This adds instructions to the project. To run the comparison, [install the extension](#install) separately.
 
 ## Add the worker to your app
 
