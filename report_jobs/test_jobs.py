@@ -7,6 +7,7 @@ import sqlite3
 import subprocess
 import sys
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import MagicMock, call, patch
@@ -188,7 +189,20 @@ class ReportsTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual((await api.post(url, json=first)).status_code, 403)
                 self.assertEqual((await api.get(url)).status_code, 404)
                 allowed.append((1, "march", jobs.revision, first))
-                accepted = await api.post(url, json=first)
+                # Simulate the queue going offline just after the write commits.
+                connect = Jobs.connect
+                offline = path.with_suffix(".offline")
+
+                @contextmanager
+                def disconnect_after_write(queue, mode="rw"):
+                    with connect(queue, mode) as db:
+                        yield db
+                    if mode == "rw":
+                        path.rename(offline)
+
+                with patch.object(Jobs, "connect", disconnect_after_write):
+                    accepted = await api.post(url, json=first)
+                offline.rename(path)
                 self.assertEqual(accepted.status_code, 202)
                 self.assertEqual(accepted.headers["location"], "./march")
                 self.assertEqual(accepted.json(), {
