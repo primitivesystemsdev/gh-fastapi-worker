@@ -8,6 +8,8 @@ gh fastapi-worker demo
 
 This [GitHub CLI extension](https://docs.github.com/en/github-cli/github-cli/creating-github-cli-extensions) includes an editable FastAPI router and a worker. The demo needs only Python and SQLite. It uses no network, model or web server. You can also [compare BackgroundTasks and a saved job in your browser](https://primitivesystemsdev.github.io/examples/fastapi/) or [start a worker that waits for new jobs](#wait-for-a-new-request).
 
+API and worker on separate machines? [Use your existing Postgres database](#use-postgresql-without-a-shared-disk).
+
 Lost the reply after submitting `march` in the [two-terminal example](#try-it-in-two-terminals)? [Read your saved receipt](#read-the-sample-receipt). For a fresh trial with two customers using the same ID, [recover just one report](#recover-one-report-after-a-lost-202).
 
 ## Try it without GitHub CLI
@@ -41,10 +43,10 @@ Use macOS or Linux with `env -S`, [GitHub CLI](https://cli.github.com/) and Pyth
 Check `gh extension list`. For a new install, run this from a trusted directory using your usual GitHub CLI account. The download needs GitHub.
 
 ```sh
-gh extension install primitivesystemsdev/gh-fastapi-worker --pin v1.5.0
+gh extension install primitivesystemsdev/gh-fastapi-worker --pin v1.6.0
 ```
 
-Keep v1.2.0 or v1.3.0 for `compare` and the original demo. For `recover`, v1.4.0 also works. Use v1.5.0 to copy a runner with `--confirm`. If you want to keep an older install, [try it with uvx](#recover-one-report-after-a-lost-202). GitHub CLI may show a [short commit ID](skills/fastapi-background-tasks/SKILL.md#check-the-source-first). Version 1.1.0 added `compare`. Version 1.0.0 still supports `demo`, `init` and `check`. For another version or source, check its instructions first.
+Keep v1.2.0 or v1.3.0 for `compare` and the original demo. For `recover`, v1.4.0 also works. Version 1.5.0 added `--confirm` to the runner. Version 1.6.0 adds `init-postgres`. If you want to keep an older install, [try it with uvx](#recover-one-report-after-a-lost-202). GitHub CLI may show a [short commit ID](skills/fastapi-background-tasks/SKILL.md#check-the-source-first). Version 1.1.0 added `compare`. Version 1.0.0 still supports `demo`, `init` and `check`. For another version or source, check its instructions first.
 
 ## Try one job
 
@@ -70,11 +72,11 @@ Check `gh fastapi-worker --help` for `recover`. With a version that lists it and
 gh fastapi-worker recover
 ```
 
-To try the same request without installing the extension, review [v1.5.0](https://github.com/primitivesystemsdev/gh-fastapi-worker/tree/v1.5.0) first. This command can download the source, Python and dependencies into an isolated environment.
+To try the same request without installing the extension, review [v1.6.0](https://github.com/primitivesystemsdev/gh-fastapi-worker/tree/v1.6.0) first. This command can download the source, Python and dependencies into an isolated environment.
 
 ```sh
 uvx --isolated --python 3.14 --with fastapi==0.168.3 \
-  --from 'git+https://github.com/primitivesystemsdev/gh-fastapi-worker@v1.5.0' \
+  --from 'git+https://github.com/primitivesystemsdev/gh-fastapi-worker@v1.6.0' \
   primitive-fastapi-worker recover
 ```
 
@@ -130,17 +132,63 @@ The [project skill](skills/fastapi-background-tasks/SKILL.md) gives the agent a 
 With GitHub CLI 2.94.0, preview the guide.
 
 ```sh
-gh skill preview primitivesystemsdev/gh-fastapi-worker fastapi-background-tasks@v1.5.0
+gh skill preview primitivesystemsdev/gh-fastapi-worker fastapi-background-tasks@v1.6.0
 ```
 
 Check `gh skill list` in a trusted Git project for an existing copy. To install the guide for Codex, run the following commands. For Claude Code, replace `codex` with `claude-code` in both.
 
 ```sh
-gh skill install primitivesystemsdev/gh-fastapi-worker fastapi-background-tasks --pin v1.5.0 --agent codex --scope project
+gh skill install primitivesystemsdev/gh-fastapi-worker fastapi-background-tasks --pin v1.6.0 --agent codex --scope project
 gh skill list --scope project --agent codex --json skillName,version,pinned
 ```
 
-Look for `fastapi-background-tasks`, version `v1.5.0` and `"pinned":true`. This adds instructions to the project. To run the comparison, [install the extension](#install) separately.
+Look for `fastapi-background-tasks`, version `v1.6.0` and `"pinned":true`. This adds instructions to the project. To run the comparison, [install the extension](#install) separately.
+
+## Use PostgreSQL without a shared disk
+
+If the app and the worker can reach the same PostgreSQL primary, they can run on separate machines. Save the approved invoice amounts before FastAPI returns 202. A Python process picks up the job. Use this for short, repeatable calculations. It holds a row lock while it works. For a long job, use a worker with a renewable lease.
+
+For a new report, start in an empty private directory with Bash or Zsh. If you’ve already sent a request, [check it first](#recover-the-postgresql-report). Download [the ZIP](https://github.com/primitivesystemsdev/examples/releases/tag/fastapi-postgres-worker-e0ca0c25) once, or use GitHub CLI.
+
+```sh
+gh release download fastapi-postgres-worker-e0ca0c25 \
+  --repo primitivesystemsdev/examples --pattern fastapi-postgres-worker.zip
+```
+
+Keep the file zipped. In the same shell, choose one setup command. If you have v1.6.0, use
+
+```sh
+report_dir=
+gh fastapi-worker init-postgres && report_dir="$PWD/fastapi-postgres-worker"
+```
+
+With an older extension or without GitHub CLI, keep your setup and use uvx. Review [v1.6.0](https://github.com/primitivesystemsdev/gh-fastapi-worker/tree/v1.6.0) first. This command may download the source, Python and build dependencies.
+
+```sh
+report_dir=
+uvx --isolated --python 3.14 \
+  --from 'git+https://github.com/primitivesystemsdev/gh-fastapi-worker@v1.6.0' \
+  primitive-fastapi-worker init-postgres && report_dir="$PWD/fastapi-postgres-worker"
+```
+
+`init-postgres` checks the ZIP's SHA-256 (`33f295d886480f9875ec589d25c84ec0c1721268a368f2a1421452e7db51df2a`) before writing any files. It creates only `fastapi-postgres-worker/`. It never downloads or runs the example, opens a database or moves an existing SQLite job.
+
+- **Missing file or different checksum?** Check the exact release and filename. Download a fresh copy in a new directory.
+- **Folder already there or setup stopped?** Preserve the files for review. Retry in a fresh directory. Don't run a partial copy.
+
+After success, review `fastapi-postgres-worker/README.md` and the code. Try the calculation offline.
+
+```sh
+(cd "${report_dir:?Finish setup in this shell first}" && python3 -EBS -m postgres_reports.preview)
+```
+
+Expect `{"minimumInvoices":2}`. Two invoices for 6,000 cents match the 12,000-cent payment. The preview saves nothing. To see a **saved** result, follow [the disposable database test](https://github.com/primitivesystemsdev/examples/blob/2b6bd650f1e11386be8521e772b63d2ce9c513e4/python/postgres_reports/DOWNLOAD.md#test-a-restart-on-a-disposable-database) from inside the extracted folder. Expect four passes and zero skips.
+
+When [connecting your app](https://github.com/primitivesystemsdev/examples/blob/2b6bd650f1e11386be8521e772b63d2ce9c513e4/python/postgres_reports/README.md#mount-the-routes), keep both packages together. The worker takes eligible jobs across **all owners**.
+
+### Recover the PostgreSQL report
+
+Lost the POST reply? As the original owner, GET the same URL and match `id`, `revision` and `inputSha256` to the approval. Read again if pending. Stop on a missing or mismatched receipt. Never resubmit or approve again to recover a reply.
 
 ## Add the worker to your app
 

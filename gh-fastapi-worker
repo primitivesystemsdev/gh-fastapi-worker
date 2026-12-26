@@ -24,6 +24,8 @@ REQUIRED = {
 }
 RUNNER = "run_worker.py"
 RUNNER_SHA256 = "dfb4a0c8c6f128899090176aa112b4cefbc6cf38a1308cd264db330aa9199afc"
+POSTGRES = "fastapi-postgres-worker"
+POSTGRES_SHA256 = "33f295d886480f9875ec589d25c84ec0c1721268a368f2a1421452e7db51df2a"
 MAX_BYTES = 256 * 1024
 # NONBLOCK keeps a planted named pipe from hanging the command.
 READ = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
@@ -39,10 +41,13 @@ Commands:
   compare       Stop after a 202 and compare BackgroundTasks with a saved job
   recover       Lose a 202 and finish one of two owners' reports in a temporary queue
   init          Create ./report_jobs without overwriting anything
+  init-postgres Verify and unpack ./fastapi-postgres-worker.zip without running it
   check         Compare ./report_jobs with the bundled files without running them
   add-runner    Add ./run_worker.py for ongoing work without starting it
   check-runner  Compare ./report_jobs and ./run_worker.py without running them
 
+For init-postgres, download fastapi-postgres-worker.zip separately from
+https://github.com/primitivesystemsdev/examples/releases/tag/fastapi-postgres-worker-e0ca0c25
 The runner commands need an unedited ./report_jobs and never open a queue.
 Run only one worker per existing approved queue, across all owners.
 The demo needs only Python with SQLite.
@@ -189,6 +194,60 @@ def init(bundle):
             "Review the partial report_jobs before retrying."
         ) from None
     return CREATED
+
+
+def init_postgres(_bundle):
+    import io
+    import zipfile
+
+    try:
+        with open_folder(".") as folder:
+            data = read_file(folder, POSTGRES + ".zip", MAX_BYTES)
+    except OSError:
+        raise Failure(
+            "Expected a regular fastapi-postgres-worker.zip here. "
+            "Get the release listed in --help and leave it zipped."
+        ) from None
+    if hashlib.sha256(data).hexdigest() != POSTGRES_SHA256:
+        raise Failure(
+            "Unexpected ZIP checksum. Nothing changed. "
+            "Check the release in --help and download it again in a fresh directory."
+        )
+
+    # Parse only the bytes we just verified. Keep all writes in the reviewed tree.
+    folders = {
+        POSTGRES: {},
+        f"{POSTGRES}/first_worker": {},
+        f"{POSTGRES}/first_worker/app_jobs": {},
+        f"{POSTGRES}/postgres_reports": {},
+    }
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        for entry in archive.infolist():
+            folder, name = os.path.split(entry.filename)
+            if folder not in folders or name in ("", ".", "..") or name in folders[folder]:
+                raise Failure("Unexpected ZIP contents. Nothing changed.")
+            folders[folder][name] = archive.read(entry)
+
+    try:
+        os.mkdir(POSTGRES, 0o700)
+    except FileExistsError:
+        raise Failure("fastapi-postgres-worker already exists. Use a fresh directory.") from None
+    except OSError:
+        raise Failure("Cannot create fastapi-postgres-worker here. Check write access.") from None
+    try:
+        for folder, files in folders.items():
+            if folder != POSTGRES:
+                os.mkdir(folder, 0o700)
+            write_files(folder, files)
+    except (OSError, KeyboardInterrupt):
+        raise Failure(
+            "Setup did not finish. Review the partial fastapi-postgres-worker "
+            "and retry in a fresh directory."
+        ) from None
+    return (
+        "Verified the ZIP and created fastapi-postgres-worker. No database was opened.\n"
+        "Review fastapi-postgres-worker/README.md and the code before running the preview."
+    )
 
 
 def read_runner():
@@ -340,6 +399,7 @@ def run(args):
         "compare": compare,
         "recover": lambda bundle: compare(bundle, recover=True),
         "init": init,
+        "init-postgres": init_postgres,
         "check": check,
         "add-runner": add_runner,
         "check-runner": check_runner,

@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "primitive-fastapi-worker"
-version = "1.5.0"
-description = "Try a SQLite worker and add its router to a FastAPI app"
+version = "1.6.0"
+description = "Add a first FastAPI worker with SQLite or PostgreSQL"
 requires-python = ">=3.11,<3.15"
 classifiers = ["Private :: Do Not Upload"]
 license = "MIT"
