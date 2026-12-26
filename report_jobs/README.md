@@ -1,5 +1,23 @@
 # Add a calculation to an existing FastAPI app
 
+Use [BackgroundTasks](https://fastapi.tiangolo.com/tutorial/background-tasks/)
+for a short callback you can afford to lose. If a report needs to survive
+a restart, choose where to save it.
+
+- **One machine with persistent disk?** Use the SQLite worker below.
+- **Already have sign-in and PostgreSQL?** [Try two workers](https://github.com/primitivesystemsdev/examples/blob/dfcd19efc335d9bba092a88d71887aaeaf877dff/python/postgres_reports/README.md#try-it-with-two-workers).
+  One skips the row the other has locked.
+
+If a POST reply goes missing, GET the original report URL as the same
+owner. Another owner gets 404 unless they have their own report with
+that ID.
+
+A 202 receipt describes the request at commit. The worker might finish
+before the browser sees it. Read the same URL for the latest status.
+If the queue disk disappears, restore that disk before checking. Don't
+point the app at an empty file or submit again to find out what happened.
+[Check a saved report after a 500](#check-a-saved-report-after-a-500).
+
 How few invoices could explain a payment of 125 cents? With invoices for
 50 and 75 cents, the answer is two. Add an invoice for 125 cents and the
 answer is one. Each request can supply a different batch. The API saves
@@ -111,6 +129,28 @@ mode. If SQLite needs to roll back an interrupted write, they retry once
 with write access to the existing file. Keep the journal in place and
 allow writes to the file and its directory for recovery. Neither operation
 creates a missing queue.
+
+## Check a saved report after a 500
+
+Older copies of `Jobs.submit` called `self.read` after committing. If the
+disk disappeared between the two calls, the app could return 500 even
+though the request was saved.
+
+1. Check that the API and worker still point at the original private
+   queue. Keep its journal with it. If the disk is missing, stop both
+   processes until the original disk is back.
+2. As the same owner, GET `/reports/{key}` with the original key. Match
+   `revision` and `inputSha256` to the approved request before using the
+   result. If the receipt is missing or doesn't match, stop and check the
+   account, key and queue. A missing reply doesn't justify a new approval.
+3. If the report is pending, [use the original calculation](#recover-work-left-by-an-upgrade).
+
+To update an edited copy, compare the receipt methods in [jobs.py](jobs.py)
+with yours. The fixed version selects the result with the request and builds
+the receipt from that row after commit. Keep your owner checks and
+`calculation.py` intact. In a private test copy, [run the tests](#try-two-owners-offline).
+The handoff test moves the queue offline just after commit and still gets a 202.
+Adapt the sample inputs and expected results if you changed the calculation.
 
 ## Recover work left by an upgrade
 

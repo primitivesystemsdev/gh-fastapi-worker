@@ -86,6 +86,10 @@ class Jobs:
         """, (identity, key))
         if row is None:
             return None
+        return self._receipt(key, row)
+
+    @staticmethod
+    def _receipt(key, row):
         version, payload, result = row
         receipt = {
             "id": key, "revision": version, "state": "pending",
@@ -104,11 +108,13 @@ class Jobs:
                 VALUES (?, ?, ?, ?) ON CONFLICT(owner, request_id) DO NOTHING
             """, (identity, key, self.revision, data))
             saved = db.execute("""
-                SELECT revision, payload FROM app_jobs WHERE owner=? AND request_id=?
+                SELECT revision, payload, result FROM app_jobs
+                WHERE owner=? AND request_id=?
             """, (identity, key)).fetchone()
-            if saved != (self.revision, data):
+            if saved is None or saved[:2] != (self.revision, data):
                 raise Conflict
-        return self.read(owner, key)
+        # Reply from the committed transaction, even if the path changes after close.
+        return self._receipt(key, saved)
 
     def work_one(self):
         job = self._fetch_one("""
