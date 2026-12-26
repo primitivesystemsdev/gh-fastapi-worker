@@ -21,22 +21,28 @@ Skip the experiment and starter for a real request. With permission, GET the ori
 
 ## Check the source first
 
-The extension needs GitHub CLI on macOS or Linux and Python 3.11 through 3.14 with SQLite. Use v1.2.0 for the starter and comparison. An existing verified v1.1.0 can still run the comparison. Never upgrade automatically.
+The extension needs GitHub CLI on macOS or Linux and Python 3.11 through 3.14 with SQLite. Use v1.3.0 for a new install. A verified v1.2.0 also supports the starter and comparison. An existing verified v1.1.0 can still run the comparison. Never upgrade automatically.
 
 1. Check `gh extension list` with permission to contact GitHub. If another source uses the `fastapi-worker` name, leave it in place and stop.
-2. Review [v1.2.0](https://github.com/primitivesystemsdev/gh-fastapi-worker/tree/v1.2.0) for a new install and look up its commit. For an existing [v1.1.0](https://github.com/primitivesystemsdev/gh-fastapi-worker/tree/v1.1.0), review that source and use `v1.1.0` in the lookup. Stop if the tag is unavailable.
+2. Review [v1.3.0](https://github.com/primitivesystemsdev/gh-fastapi-worker/tree/v1.3.0) for a new install and look up its commit. For an existing [v1.2.0](https://github.com/primitivesystemsdev/gh-fastapi-worker/tree/v1.2.0), substitute `v1.2.0` in the lookup. For an existing [v1.1.0](https://github.com/primitivesystemsdev/gh-fastapi-worker/tree/v1.1.0), review that source and use `v1.1.0` in the lookup. Stop if the tag is unavailable.
 
    ```sh
-   gh api repos/primitivesystemsdev/gh-fastapi-worker/git/ref/tags/v1.2.0 --jq .object.sha
+   gh api repos/primitivesystemsdev/gh-fastapi-worker/git/ref/tags/v1.3.0 --jq .object.sha
    ```
 
 3. Only if the extension is absent, get separate approval to install it.
 
    ```sh
-   gh extension install primitivesystemsdev/gh-fastapi-worker --pin v1.2.0
+   gh extension install primitivesystemsdev/gh-fastapi-worker --pin v1.3.0
    ```
 
 4. Check `gh extension list` for `primitivesystemsdev/gh-fastapi-worker` at the version you reviewed. If it shows a short ID, match the first eight characters from step 2. If the version is different or unclear, leave it in place and stop.
+
+## Try it without GitHub CLI
+
+If GitHub CLI is unavailable, offer the [v1.3.0 checkout instructions](https://github.com/primitivesystemsdev/gh-fastapi-worker/blob/v1.3.0/README.md#try-it-without-github-cli). Verify the checkout with the user. With permission, run `python3 -ISB ./gh-fastapi-worker demo` there. It uses temporary files.
+
+For the interruption comparison, the checkout also supports `uv tool run --isolated --python 3.14 --from . --with fastapi==0.168.3 primitive-fastapi-worker compare`. Get permission first. This can download Python and packages. Run from the reviewed checkout and leave the user's app alone.
 
 ## Show the difference locally
 
@@ -58,7 +64,7 @@ Report what you observed and whether the loss matters for this task. This experi
 
 ## Create a fresh starter
 
-First [verify v1.2.0](#check-the-source-first). If the user wants new files, suggest an empty trusted directory and get express authorization. These commands only copy or check files. Stop on any error and inspect partial files.
+First [verify v1.3.0 or v1.2.0](#check-the-source-first). If the user wants new files, suggest an empty trusted directory and get express authorization. These commands only copy or check files. Stop on any error and inspect partial files.
 
 ```sh
 gh fastapi-worker init && gh fastapi-worker check

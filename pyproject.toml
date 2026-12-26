@@ -1,0 +1,47 @@
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "primitive-fastapi-worker"
+version = "1.3.0"
+description = "Try a SQLite worker and add its router to a FastAPI app"
+requires-python = ">=3.11,<3.15"
+classifiers = ["Private :: Do Not Upload"]
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = []
+
+[project.urls]
+Repository = "https://github.com/primitivesystemsdev/gh-fastapi-worker"
+
+[project.scripts]
+primitive-fastapi-worker = "primitive_fastapi_worker:main"
+
+[tool.hatch.build]
+only-include = [
+    "uv_launcher.py",
+    "gh-fastapi-worker",
+    "compare_background.py",
+    "run_worker.py",
+    "report_jobs/LICENSE",
+    "report_jobs/README.md",
+    "report_jobs/__init__.py",
+    "report_jobs/__main__.py",
+    "report_jobs/calculation.py",
+    "report_jobs/jobs.py",
+    "report_jobs/routes.py",
+    "report_jobs/test_jobs.py",
+]
+
+[tool.hatch.build.targets.wheel]
+exclude = ["uv_launcher.py"]
+
+[tool.hatch.build.targets.wheel.sources]
+"" = "primitive_fastapi_worker"
+
+[tool.hatch.build.targets.wheel.force-include]
+"uv_launcher.py" = "__init__.py"
+
+[tool.uv]
+managed = false

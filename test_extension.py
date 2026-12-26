@@ -310,6 +310,17 @@ class ExtensionTests(unittest.TestCase):
         (linked / PACKAGE).symlink_to(package, target_is_directory=True)
         self.fails(1, "check", cwd=linked)
 
+    def test_installer_bytecode_is_not_part_of_the_starter(self):
+        cache = self.deploy / PACKAGE / "__pycache__"
+        cache.mkdir()
+        (cache / "jobs.pyc").write_bytes(b"not bytecode")
+        self.succeeds("init")
+        self.assertEqual(snapshot(self.cwd / PACKAGE), self.bundle)
+        self.assertEqual(json.loads(self.succeeds("demo")), EXPECTED)
+        cache.rename(self.root / "other")
+        cache.symlink_to(self.root / "other", target_is_directory=True)
+        self.fails(1, "demo")
+
     def test_missing_bundle_file_stops_before_init(self):
         bundle = self.deploy / PACKAGE
         (bundle / "test_jobs.py").rename(bundle / "unrelated.py")
@@ -348,7 +359,9 @@ class ExtensionTests(unittest.TestCase):
     def test_compare_without_fastapi(self):
         if self.has_fastapi():
             self.skipTest("FastAPI and Pydantic v2 are installed")
-        self.assertIn("FastAPI", self.compare_fails())
+        message = self.compare_fails()
+        self.assertIn("FastAPI", message)
+        self.assertIn("--with fastapi==0.168.3 before primitive-fastapi-worker", message)
 
     def test_compare_rejects_broken_helper(self):
         # Order matters: the last two cases replace the file itself.
