@@ -8,10 +8,12 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 TOOL, PACKAGE = "gh-fastapi-worker", "report_jobs"
+POSTGRES = "fastapi-postgres-worker"
 RUNNER = "run_worker.py"
 RUNNER_SHA256 = "dfb4a0c8c6f128899090176aa112b4cefbc6cf38a1308cd264db330aa9199afc"
 MARKER = "PRIVATE-MARKER-7f3a"
@@ -67,6 +69,7 @@ class ExtensionTests(unittest.TestCase):
         folder = Path(tempfile.mkdtemp(prefix="caller project ", dir=self.root))
         for name in (
             "sitecustomize",
+            "zipfile",
             "hashlib",
             "json",
             "sqlite3",
@@ -192,7 +195,7 @@ class ExtensionTests(unittest.TestCase):
         for args in ((), ("-h",), ("--help",)):
             with self.subTest(args=args):
                 output = self.succeeds(*args)
-                for command in ("demo", "init", "check", "compare", "recover"):
+                for command in ("demo", "init", "init-postgres", "check", "compare", "recover"):
                     self.assertIn(command, output)
 
     def test_malformed_arguments(self):
@@ -206,6 +209,7 @@ class ExtensionTests(unittest.TestCase):
             ("init", str(self.cwd / MARKER)),
             ("check", "extra"),
             ("init", "check"),
+            ("init-postgres", "other.zip"),
             ("compare", "--json"),
             ("recover", str(self.cwd / MARKER)),
             ("recover", "--work"),
@@ -266,6 +270,52 @@ class ExtensionTests(unittest.TestCase):
                 self.fails(1, "init", cwd=cwd)
                 self.assertEqual(snapshot(cwd), before)
                 self.assertEqual(snapshot(outside), {})
+
+    def test_postgres_requires_the_pinned_local_zip(self):
+        self.refuses("init-postgres", self.cwd)
+        for label, create in {
+            "changed": lambda p: p.write_text(MARKER),
+            "link": lambda p: p.symlink_to(self.deploy / TOOL),
+            "directory": lambda p: p.mkdir(),
+            "fifo": os.mkfifo,
+            "oversized": lambda p: p.write_bytes(b"x" * (2 << 20)),
+        }.items():
+            with self.subTest(label):
+                cwd = self.caller()
+                create(cwd / (POSTGRES + ".zip"))
+                self.refuses("init-postgres", cwd)
+
+    def test_postgres_unpacks_only_once_without_execution(self):
+        # Substitute a tiny, locally built fixture in the disposable deployment.
+        path = self.cwd / (POSTGRES + ".zip")
+        files = {
+            "README.md": MARKER,
+            "first_worker/__init__.py": self.hostile,
+            "first_worker/app_jobs/calculation.py": self.hostile,
+            "postgres_reports/preview.py": self.hostile,
+        }
+        with zipfile.ZipFile(path, "w") as archive:
+            for name, data in files.items():
+                archive.writestr(f"{POSTGRES}/{name}", data)
+        self.refuses("init-postgres", self.cwd)
+        script = self.deploy / TOOL
+        pin = "33f295d886480f9875ec589d25c84ec0c1721268a368f2a1421452e7db51df2a"
+        fixture = hashlib.sha256(path.read_bytes()).hexdigest()
+        script.write_text(script.read_text().replace(pin, fixture))
+        before = snapshot(self.cwd)
+        self.assertIn("README.md", self.succeeds("init-postgres"))
+        for name, data in files.items():
+            before[f"{POSTGRES}/{name}"] = hashlib.sha256(data.encode()).hexdigest()
+        target = self.cwd / POSTGRES
+        for item in [target, *target.rglob("*")]:
+            self.assertEqual(item.stat().st_mode & 0o077, 0)
+            if item.is_dir():
+                before[str(item.relative_to(self.cwd))] = "other"
+        self.assertEqual(snapshot(self.cwd), before)
+        self.refuses("init-postgres", self.cwd)
+        target.rename(self.root / "keep")
+        target.symlink_to(self.root / "keep")
+        self.refuses("init-postgres", self.cwd)
 
     def test_check_tolerates_unrelated_files(self):
         package = self.initialized_copy()
