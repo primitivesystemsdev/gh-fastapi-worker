@@ -1,19 +1,24 @@
-"""Run approved jobs from one private queue, one at a time, in the foreground.
+"""Check one invoice receipt or run approved jobs from a private queue.
 
-Covers current and future approved jobs for ALL owners in the named queue.
-It never creates or approves work. Run only one worker per queue.
+--confirm reads one saved receipt. Supply the original approved JSON on stdin.
+The worker modes cover current and future approved jobs for ALL owners.
+Neither mode creates or approves work. Run only one worker per queue.
 SIGINT or SIGTERM stops it after the current job is saved.
 """
 
 import argparse
+import hashlib
+import json
 import os
+import re
 import signal
 import sqlite3
 import stat
 import sys
 import time
+from uuid import UUID
 
-from report_jobs.jobs import READONLY_ROLLBACK, Jobs, check_source
+from report_jobs.jobs import MODEL, READONLY_ROLLBACK, Jobs, check_source, encode, owner_key
 
 POLL_SECONDS = 1
 
@@ -98,6 +103,94 @@ class Queue(Jobs):
         self.check_schema()
         return self.has_other_pending()
 
+    def receipt_row(self, identity, key):
+        """Read one row without Jobs.read's write retry for journal recovery."""
+        # WAL readers may create side files. This example uses rollback journals.
+        self._pin.seek(18)
+        if self._pin.read(2) != b"\x01\x01":
+            raise QueueError("Use the original SQLite queue in rollback journal mode.")
+        with self.connect("ro") as db:
+            # Bound malformed rows before SQLite returns them to Python.
+            db.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 2 * 65536 + 1024)
+            rows = db.execute("""
+                SELECT owner, request_id, revision, payload, result FROM app_jobs
+                WHERE owner=? AND request_id=? LIMIT 2
+            """, (identity, key)).fetchall()
+        self.check_path()
+        if not rows:
+            raise QueueError("No receipt for this owner and ID. Check the original queue.")
+        if len(rows) != 1 or rows[0][:2] != (identity, key):
+            raise QueueError("Cannot identify one saved receipt. Check the original queue.")
+        return rows[0][2:]
+
+
+def receipt_key(text):
+    owner, _, key = text.partition(":")
+    if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", key):
+        raise ValueError
+    if re.fullmatch(r"[1-9][0-9]{0,18}", owner):
+        return owner_key(int(owner)), key
+    value = UUID(owner)
+    if str(value) != owner.lower():
+        raise ValueError
+    return owner_key(value), key
+
+
+def unique_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError
+    return fields
+
+
+def original_batch():
+    if sys.stdin is None or sys.stdin.isatty():
+        raise QueueError("Pipe the original approved invoice JSON on standard input.")
+    raw = sys.stdin.buffer.read(65537)
+    if len(raw) > 65536:
+        raise ValueError
+    batch = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_fields)
+    # Match the bundled FastAPI Batch without importing the app or its dependencies.
+    if type(batch) is not dict or set(batch) != {"payment", "invoices"}:
+        raise ValueError
+    invoices = batch["invoices"]
+    if type(invoices) is not list or not 1 <= len(invoices) <= 100:
+        raise ValueError
+    if any(type(n) is not int or not 1 <= n <= 250_000 for n in [batch["payment"], *invoices]):
+        raise ValueError
+    return encode(batch), len(invoices)
+
+
+def confirm(queue, identity, key):
+    try:
+        expected, count = original_batch()
+    except (OSError, ValueError, RecursionError):
+        raise QueueError("Supply one valid approved invoice batch up to 64 KiB.") from None
+    with queue:
+        revision, payload, result = queue.receipt_row(identity, key)
+    if revision != queue.revision or revision != hashlib.sha256(MODEL.read_bytes()).hexdigest():
+        raise QueueError("Different calculation revision. Restore the original reviewed files.")
+    if payload != expected:
+        raise QueueError("Different inputs. Check the original approval and queue.")
+    if result is None:
+        return "pending"
+    # Show only the bundled calculation's canonical, bounded answer.
+    if type(result) is not str or len(result) > 65536:
+        raise ValueError
+    answer = json.loads(result)
+    if encode(answer) != result or set(answer) != {"minimumInvoices"}:
+        raise ValueError
+    minimum = answer["minimumInvoices"]
+    if minimum is not None and (type(minimum) is not int or not 1 <= minimum <= count):
+        raise ValueError
+    return f"succeeded minimumInvoices={json.dumps(minimum)}"
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        # argparse can echo private arguments, including malformed IDs.
+        super().error("Check the absolute queue path and choose one mode. See --help.")
+
 
 def positive_integer(text):
     value = int(text)
@@ -107,7 +200,7 @@ def positive_integer(text):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(
+    parser = Parser(
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
         allow_abbrev=False,
@@ -124,11 +217,26 @@ def main(argv=None):
         "--until-stopped", action="store_true",
         help="keep taking approved jobs until SIGINT, SIGTERM or an error",
     )
+    extent.add_argument(
+        "--confirm", action="append", type=receipt_key, metavar="OWNER:ID",
+        help="read one invoice receipt using a positive integer or UUID owner and report ID",
+    )
     args = parser.parse_args(argv)
     try:
         queue = Queue(args.database)
     except ValueError as error:
         parser.error(str(error))
+
+    if args.confirm is not None:
+        if len(args.confirm) != 1:
+            parser.error("Expected one receipt.")
+        try:
+            print(confirm(queue, *args.confirm[0]))
+        except QueueError as error:
+            sys.exit(str(error))
+        except (OSError, sqlite3.Error, ValueError, RecursionError):
+            sys.exit("Cannot confirm the receipt. Check the original queue and saved result.")
+        return
 
     def request_stop(*_):
         queue.stopping = True

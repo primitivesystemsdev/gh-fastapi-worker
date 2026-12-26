@@ -8,7 +8,7 @@ gh fastapi-worker demo
 
 This [GitHub CLI extension](https://docs.github.com/en/github-cli/github-cli/creating-github-cli-extensions) includes an editable FastAPI router and a worker. The demo needs only Python and SQLite. It uses no network, model or web server. You can also [compare BackgroundTasks and a saved job in your browser](https://primitivesystemsdev.github.io/examples/fastapi/) or [start a worker that waits for new jobs](#wait-for-a-new-request).
 
-Did two people ask for the same report ID before you lost the reply? [Recover one report](#recover-one-report-after-a-lost-202) and leave the other pending.
+Lost the reply after submitting `march` in the [two-terminal example](#try-it-in-two-terminals)? [Read your saved receipt](#read-the-sample-receipt). For a fresh trial with two customers using the same ID, [recover just one report](#recover-one-report-after-a-lost-202).
 
 ## Try it without GitHub CLI
 
@@ -32,7 +32,7 @@ trial=$(mktemp -d "$HOME/invoice-trial.XXXXXX") && (
 ) && printf 'Worker files ready in %s\n' "$trial"
 ```
 
-Only after `Worker files ready`, [try it in two terminals](#try-it-in-two-terminals) in the printed folder. Those commands use your own `python3` with SQLite. Save the original queue path so you can [read the receipt](#read-the-sample-receipt) without sending a second job.
+Only after `Worker files ready`, [try it in two terminals](#try-it-in-two-terminals) in the printed folder. Those commands use your own `python3` with SQLite. Save the printed `cd` line from queue setup so you can [read the receipt](#read-the-sample-receipt) without sending a second job.
 
 ## Install
 
@@ -41,10 +41,10 @@ Use macOS or Linux with `env -S`, [GitHub CLI](https://cli.github.com/) and Pyth
 Check `gh extension list`. For a new install, run this from a trusted directory using your usual GitHub CLI account. The download needs GitHub.
 
 ```sh
-gh extension install primitivesystemsdev/gh-fastapi-worker --pin v1.4.0
+gh extension install primitivesystemsdev/gh-fastapi-worker --pin v1.5.0
 ```
 
-Keep v1.2.0 or v1.3.0 for `compare` and the original demo. For `recover`, use v1.4.0. If you want to keep an older install, [try it with uvx](#recover-one-report-after-a-lost-202). GitHub CLI may show a [short commit ID](skills/fastapi-background-tasks/SKILL.md#check-the-source-first). Version 1.1.0 added `compare`. Version 1.0.0 still supports `demo`, `init` and `check`. For another version or source, check its instructions first.
+Keep v1.2.0 or v1.3.0 for `compare` and the original demo. For `recover`, v1.4.0 also works. Use v1.5.0 to copy a runner with `--confirm`. If you want to keep an older install, [try it with uvx](#recover-one-report-after-a-lost-202). GitHub CLI may show a [short commit ID](skills/fastapi-background-tasks/SKILL.md#check-the-source-first). Version 1.1.0 added `compare`. Version 1.0.0 still supports `demo`, `init` and `check`. For another version or source, check its instructions first.
 
 ## Try one job
 
@@ -70,11 +70,11 @@ Check `gh fastapi-worker --help` for `recover`. With a version that lists it and
 gh fastapi-worker recover
 ```
 
-To try the same request without installing the extension, review [v1.4.0](https://github.com/primitivesystemsdev/gh-fastapi-worker/tree/v1.4.0) first. This command can download the source, Python and dependencies into an isolated environment.
+To try the same request without installing the extension, review [v1.5.0](https://github.com/primitivesystemsdev/gh-fastapi-worker/tree/v1.5.0) first. This command can download the source, Python and dependencies into an isolated environment.
 
 ```sh
 uvx --isolated --python 3.14 --with fastapi==0.168.3 \
-  --from 'git+https://github.com/primitivesystemsdev/gh-fastapi-worker@v1.4.0' \
+  --from 'git+https://github.com/primitivesystemsdev/gh-fastapi-worker@v1.5.0' \
   primitive-fastapi-worker recover
 ```
 
@@ -130,17 +130,17 @@ The [project skill](skills/fastapi-background-tasks/SKILL.md) gives the agent a 
 With GitHub CLI 2.94.0, preview the guide.
 
 ```sh
-gh skill preview primitivesystemsdev/gh-fastapi-worker fastapi-background-tasks@v1.4.0
+gh skill preview primitivesystemsdev/gh-fastapi-worker fastapi-background-tasks@v1.5.0
 ```
 
 Check `gh skill list` in a trusted Git project for an existing copy. To install the guide for Codex, run the following commands. For Claude Code, replace `codex` with `claude-code` in both.
 
 ```sh
-gh skill install primitivesystemsdev/gh-fastapi-worker fastapi-background-tasks --pin v1.4.0 --agent codex --scope project
+gh skill install primitivesystemsdev/gh-fastapi-worker fastapi-background-tasks --pin v1.5.0 --agent codex --scope project
 gh skill list --scope project --agent codex --json skillName,version,pinned
 ```
 
-Look for `fastapi-background-tasks`, version `v1.4.0` and `"pinned":true`. This adds instructions to the project. To run the comparison, [install the extension](#install) separately.
+Look for `fastapi-background-tasks`, version `v1.5.0` and `"pinned":true`. This adds instructions to the project. To run the comparison, [install the extension](#install) separately.
 
 ## Add the worker to your app
 
@@ -172,7 +172,7 @@ gh fastapi-worker check-runner
 
 #### Try it in two terminals
 
-Use the private trial directory where you just ran the four setup commands. Review the copied code first. Open the same directory in both terminals. This example uses Python's standard library. You don't need to start a web server.
+Use the private trial directory where you just ran the four setup commands. Review the copied code first. This example uses Python's standard library. You don't need to start a web server.
 
 In terminal A, create a fresh sample queue once in Bash or Zsh. If you already submitted work, skip setup and [check the original receipt](#read-the-sample-receipt).
 
@@ -183,11 +183,11 @@ else
   sample=$(mktemp -d "$HOME/worker-sample.XXXXXX") &&
     export REPORT_DB="$sample/jobs.sqlite" &&
     python3 -EBS -m report_jobs init "$REPORT_DB" &&
-    printf 'export REPORT_DB=%q\n' "$REPORT_DB"
+    printf 'cd -- %q && export REPORT_DB=%q\n' "$PWD" "$REPORT_DB"
 fi
 ```
 
-Continue only after `Created the queue.` Save the printed `export` line and paste it into a fresh terminal B. Both terminals now point to the same private file.
+Continue only after `Created the queue.` Save the printed `cd` line and paste it into a fresh terminal B using the same shell. It restores both the worker directory and the queue path. Stop if the command fails.
 
 In terminal A, wait for one job.
 
@@ -209,17 +209,23 @@ PY
 
 #### Read the sample receipt
 
-Even if you missed the reply, you can read the original request. From the same directory with the saved `REPORT_DB` set, run this in terminal B.
+Missed the reply or closed both terminals? In a fresh terminal, paste the saved `cd` line first. The `demo` and `recover` commands each use a new temporary queue.
+
+Check `python3 -EBS run_worker.py --help` for `--confirm`. If you copied the [v1.4.0 runner](https://github.com/primitivesystemsdev/gh-fastapi-worker/tree/v1.4.0#read-the-sample-receipt), keep its files and use that version’s instructions.
+
+Pipe the original approved inputs to the runner. Here `1:march` means owner 1 and report ID `march`.
 
 ```sh
-python3 -EBS - "$REPORT_DB" <<'PY'
-import sys
-from report_jobs.jobs import Jobs
-print(Jobs(sys.argv[1]).read(1, "march"))
-PY
+printf '%s\n' '{"payment":125,"invoices":[50,75]}' | python3 -EBS run_worker.py "$REPORT_DB" --confirm 1:march
 ```
 
-After terminal A prints `Stopped. 1 job completed.`, look for `'state': 'succeeded'` and `'result': {'minimumInvoices': 2}`. If it still says `pending`, check terminal A. For a missing or unexpected result, check the original path, owner, ID, input digest and revision. Never create a queue or submit again to recover a request.
+- Expect `succeeded minimumInvoices=2`. For other invoices, `null` means no exact match.
+- If it says `pending`, check terminal A and read again. If the worker stopped, confirm no other worker is running on this dedicated sample queue before repeating only the `--max-jobs 1` command.
+- An error exits nonzero. Keep the original queue, journal and worker files. Never create a queue or submit again to recover a request.
+
+This local operator check matches the owner, ID, inputs and calculation revision. It reads the existing private SQLite queue in rollback journal mode and checks the saved answer’s format. It never runs the calculation, submits work or repairs the queue.
+
+Use a trusted positive integer or dashed UUID owner and the original report ID. Anyone with access to the queue can read other owners’ reports. Keep sensitive inputs out of shell history by redirecting a private file with `< approved.json`. Only the bundled invoice format is supported, up to 64 KiB of UTF-8 JSON.
 
 #### Keep taking work
 
@@ -267,4 +273,4 @@ python3 -EBS -m unittest -v test_run_worker
 
 This extension, its tests and the bundled example use the [MIT license](LICENSE). The eight files in `report_jobs/` come from the [Primitive Systems FastAPI example](https://github.com/primitivesystemsdev/examples/tree/e7022e4e3ef4ad685e4cecf460e90905d4d80e37/python/first_worker/app_jobs) and its [license](https://github.com/primitivesystemsdev/examples/blob/e7022e4e3ef4ad685e4cecf460e90905d4d80e37/python/LICENSE). The [source README](https://github.com/primitivesystemsdev/examples/blob/e7022e4e3ef4ad685e4cecf460e90905d4d80e37/README.md#license) lists the Python files covered by that notice.
 
-[run_worker.py](run_worker.py) and [test_run_worker.py](test_run_worker.py) come from [our FastAPI starter](https://github.com/primitivesystemsdev/fastapi-background-worker/tree/1a832dbaf0989403a30b15d0c7a11004501f9fc7) under the [same license](https://github.com/primitivesystemsdev/fastapi-background-worker/blob/1a832dbaf0989403a30b15d0c7a11004501f9fc7/LICENSE).
+[run_worker.py](run_worker.py) and [test_run_worker.py](test_run_worker.py) are adapted from [our FastAPI starter](https://github.com/primitivesystemsdev/fastapi-background-worker/tree/1a832dbaf0989403a30b15d0c7a11004501f9fc7) under the [same license](https://github.com/primitivesystemsdev/fastapi-background-worker/blob/1a832dbaf0989403a30b15d0c7a11004501f9fc7/LICENSE).

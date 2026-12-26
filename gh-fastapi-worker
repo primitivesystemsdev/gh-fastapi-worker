@@ -23,7 +23,7 @@ REQUIRED = {
     "README.md",
 }
 RUNNER = "run_worker.py"
-RUNNER_SHA256 = "1112f3635b8025a57a43af3c18a4788de53f586787526d1016516210d1191068"
+RUNNER_SHA256 = "dfb4a0c8c6f128899090176aa112b4cefbc6cf38a1308cd264db330aa9199afc"
 MAX_BYTES = 256 * 1024
 # NONBLOCK keeps a planted named pipe from hanging the command.
 READ = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK

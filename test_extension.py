@@ -13,7 +13,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 TOOL, PACKAGE = "gh-fastapi-worker", "report_jobs"
 RUNNER = "run_worker.py"
-RUNNER_SHA256 = "1112f3635b8025a57a43af3c18a4788de53f586787526d1016516210d1191068"
+RUNNER_SHA256 = "dfb4a0c8c6f128899090176aa112b4cefbc6cf38a1308cd264db330aa9199afc"
 MARKER = "PRIVATE-MARKER-7f3a"
 EXPECTED = {
     "id": "march",

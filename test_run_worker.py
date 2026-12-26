@@ -1,13 +1,17 @@
 """Run the queue listener against disposable, local SQLite files."""
 
+import hashlib
+import json
 import os
 import signal
+import shutil
 import subprocess
 import sys
 import time
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from uuid import UUID
 
 from report_jobs.jobs import Jobs
 
@@ -48,6 +52,130 @@ class WorkerTest(unittest.TestCase):
         if child.poll() is None:
             child.kill()
         child.wait(timeout=5)
+
+    def confirm(self, *args, data=json.dumps(BATCH).encode(), path=None, code=0):
+        def snapshot():
+            return {p.name: (p.stat().st_mtime_ns, p.read_bytes() if p.is_file() else None)
+                    for p in self.root.iterdir()}
+
+        before = snapshot()
+        result = subprocess.run(
+            self.command(*(args or ("--confirm", "1:private-id")), path=path),
+            cwd=self.root, input=data, capture_output=True, timeout=5,
+        )
+        self.assertEqual(snapshot(), before)
+        self.assertEqual(result.returncode, code, result.stderr)
+        self.assertFalse(result.stdout if code else result.stderr)
+        message = (result.stderr if code else result.stdout).decode().strip()
+        self.assertTrue(message)
+        for private in ("private-id", "SECRET", "Traceback", str(self.root), "Ready for approved"):
+            self.assertNotIn(private, message)
+        return message
+
+    def test_confirm_before_and_after_one_named_pickup(self):
+        owner = UUID(int=1)
+        self.jobs.submit(owner, "private-id", BATCH)
+        self.jobs.submit(1, "private-id", BATCH)
+        self.assertEqual(self.confirm(), "pending")
+        self.assertTrue(self.jobs.work_request(1, "private-id"))
+        self.assertEqual(self.confirm(data=b'{"invoices":[50,75],"payment":125}\n'),
+                         "succeeded minimumInvoices=2")
+        self.assertEqual(self.confirm("--confirm", f"{owner}:private-id"), "pending")
+        self.assertIn("No receipt", self.confirm("--confirm", "2:private-id", code=1))
+        self.jobs.submit(1, "-next", {"invoices": [50], "payment": 125})
+        self.assertTrue(self.jobs.work_request(1, "-next"))
+        self.assertEqual(self.confirm("--confirm", "1:-next", data=b'{"payment":125,"invoices":[50]}'),
+                         "succeeded minimumInvoices=null")
+
+    def test_confirm_requires_original_inputs_and_revision(self):
+        self.jobs.submit(1, "private-id", {"invoices": [60, 65], "payment": 125})
+        self.assertTrue(self.jobs.work_request(1, "private-id"))
+        self.assertIn("Different inputs", self.confirm(code=1))
+        self.jobs.revision = "0" * 64
+        self.jobs.submit(1, "old", BATCH)
+        self.assertIn("revision", self.confirm("--confirm", "1:old", code=1))
+
+    def test_confirm_rejects_ambiguous_or_invalid_input(self):
+        self.jobs.submit(1, "private-id", BATCH)
+        for data in (
+            b"", b"SECRET", b"\xff", b"x" * 65537,
+            b'{"payment":1,"payment":125,"invoices":[50,75]}',
+            b'{"payment":125,"invoices":[50,75],"SECRET":1}',
+            b'{"payment":true,"invoices":[50,75]}',
+            b'{"payment":125,"invoices":[]}',
+        ):
+            with self.subTest(size=len(data)):
+                self.assertIn("valid approved invoice", self.confirm(data=data, code=1))
+
+    def test_confirm_rejects_bad_rows(self):
+        self.jobs.submit(1, "private-id", BATCH)
+        for result in (
+            "SECRET", "null", '{"minimumInvoices":true}', '{"minimumInvoices":1.0}',
+            '{"minimumInvoices":3}', '{"minimumInvoices":0}', '{"SECRET":2}',
+            '{"minimumInvoices":2,"SECRET":1}', '{"minimumInvoices":1,"minimumInvoices":2}',
+            b'{"minimumInvoices":2}',
+        ):
+            with self.jobs.connect() as db, db:
+                db.execute("UPDATE app_jobs SET result=?", (result,))
+            self.confirm(code=1)
+        with self.jobs.connect() as db, db:
+            db.execute("ALTER TABLE app_jobs RENAME TO original")
+            db.execute("CREATE TABLE app_jobs AS SELECT * FROM original UNION ALL SELECT * FROM original")
+            db.execute("UPDATE app_jobs SET result=NULL")
+        self.assertIn("one saved receipt", self.confirm(code=1))
+
+    def test_confirm_never_falls_through_to_work(self):
+        self.jobs.submit(1, "private-id", BATCH)
+        flag = ("--confirm", "1:private-id")
+        for args in (
+            ("--confirm",), ("--confirm", ""), ("--conf", "1:private-id"),
+            (*flag, "--until-stopped"), ("--max-jobs", "1", *flag),
+            (*flag, "--max-jobs", "1"), (*flag, *flag), (*flag, "SECRET"),
+            ("--confirm", "0:private-id"), ("--confirm", f"{2**63}:private-id"),
+            ("--confirm", "1:invalid/SECRET"), ("--confirm", "1:" + "a" * 65),
+        ):
+            with self.subTest(args=args):
+                self.confirm(*args, code=2)
+
+    @unittest.skipUnless(hasattr(os, "openpty"), "Requires a terminal")
+    def test_confirm_never_waits_for_terminal_input(self):
+        master, slave = os.openpty()
+        try:
+            result = subprocess.run(self.command("--confirm", "1:private-id"), stdin=slave,
+                                    cwd=self.root, capture_output=True, timeout=5)
+        finally:
+            os.close(slave)
+            os.close(master)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(b"Pipe", result.stderr)
+
+    def test_confirm_requires_existing_private_rollback_queue(self):
+        self.jobs.submit(1, "private-id", BATCH)
+        self.confirm(path=self.root / "missing", code=1)
+        link = self.root / "link"
+        link.symlink_to(self.path)
+        self.confirm(path=link, code=1)
+        self.path.chmod(0o640)
+        self.confirm(code=1)
+        self.path.chmod(0o600)
+        with self.jobs.connect() as db:
+            self.assertEqual(db.execute("PRAGMA journal_mode=WAL").fetchone(), ("wal",))
+        self.assertIn("rollback journal", self.confirm(code=1))
+
+    def test_confirm_does_not_load_the_calculation(self):
+        # The receipt's file has the expected digest but cannot be imported.
+        app = self.root / "copy"
+        shutil.copytree(ROOT / "report_jobs", app / "report_jobs")
+        shutil.copy2(ROOT / "run_worker.py", app)
+        source = b"raise RuntimeError('SECRET')\n"
+        (app / "report_jobs" / "calculation.py").write_bytes(source)
+        self.jobs.revision = hashlib.sha256(source).hexdigest()
+        self.jobs.submit(1, "private-id", BATCH)
+        result = subprocess.run(
+            [sys.executable, "-EBS", "run_worker.py", str(self.path), "--confirm", "1:private-id"],
+            cwd=app, input=json.dumps(BATCH), text=True, capture_output=True, timeout=5,
+        )
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "pending\n", ""))
 
     def test_idle_then_two_owners_and_a_limit(self):
         child = self.start("--max-jobs", "2")
