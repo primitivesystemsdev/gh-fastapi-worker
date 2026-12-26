@@ -133,7 +133,7 @@ class ExtensionTests(unittest.TestCase):
         )
         return probe.returncode == 0
 
-    def compare(self):
+    def compare(self, command="compare"):
         """Run compare beside a hostile package and an inert queue."""
         package = self.cwd / PACKAGE
         package.mkdir(exist_ok=True)
@@ -141,13 +141,13 @@ class ExtensionTests(unittest.TestCase):
             (package / name).write_text(self.hostile)
         (self.cwd / "jobs.db").write_text(MARKER)
         before = snapshot(self.cwd), snapshot(self.deploy)
-        result = self.run_tool("compare")
+        result = self.run_tool(command)
         self.assertEqual((snapshot(self.cwd), snapshot(self.deploy)), before)
         self.assertEqual(list(self.temp.iterdir()), [], "compare data was retained")
         return result
 
-    def compare_fails(self):
-        result = self.compare()
+    def compare_fails(self, command="compare"):
+        result = self.compare(command)
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(result.stdout, "")
         self.assertEqual(len(result.stderr.splitlines()), 1, result.stderr)
@@ -192,7 +192,7 @@ class ExtensionTests(unittest.TestCase):
         for args in ((), ("-h",), ("--help",)):
             with self.subTest(args=args):
                 output = self.succeeds(*args)
-                for command in ("demo", "init", "check", "compare"):
+                for command in ("demo", "init", "check", "compare", "recover"):
                     self.assertIn(command, output)
 
     def test_malformed_arguments(self):
@@ -207,6 +207,8 @@ class ExtensionTests(unittest.TestCase):
             ("check", "extra"),
             ("init", "check"),
             ("compare", "--json"),
+            ("recover", str(self.cwd / MARKER)),
+            ("recover", "--work"),
             ("compare", str(self.cwd / MARKER)),
             ("add-runner", str(self.cwd / MARKER)),
             ("check-runner", "--json"),
@@ -356,9 +358,42 @@ class ExtensionTests(unittest.TestCase):
             },
         )
 
+    def test_recover_one_of_two_identical_requests(self):
+        if not self.has_fastapi():
+            self.skipTest("FastAPI and Pydantic v2 required")
+        result = self.compare("recover")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, "")
+        self.assertEqual(json.loads(result.stdout), {
+            "id": "march", "lostStatus": 202,
+            "owner": 1, "before": "pending", "after": "succeeded", "minimumInvoices": 2,
+            "otherOwner": 2, "otherBefore": "pending", "otherAfter": "pending",
+        })
+
+    def test_recover_checks_approval_before_work(self):
+        from compare_background import BATCH, KEY, finish_one
+        from report_jobs.jobs import Jobs
+
+        for case in ("missing", "changed", "revision", "finished"):
+            with self.subTest(case=case), tempfile.TemporaryDirectory(dir=self.root) as work:
+                jobs = Jobs(Path(work, "jobs.db"))
+                jobs.init()
+                other = jobs.submit(2, KEY, BATCH)
+                if case != "missing":
+                    batch = dict(BATCH, payment=50) if case == "changed" else BATCH
+                    jobs.submit(1, KEY, batch)
+                if case == "finished":
+                    jobs.work_request(1, KEY)
+                before = jobs.read(1, KEY)
+                with self.assertRaises(RuntimeError):
+                    finish_one(work, "0" * 64 if case == "revision" else jobs.revision)
+                self.assertEqual(jobs.read(1, KEY), before)
+                self.assertEqual(jobs.read(2, KEY), other)
+
     def test_compare_without_fastapi(self):
         if self.has_fastapi():
             self.skipTest("FastAPI and Pydantic v2 are installed")
+        self.assertIn("FastAPI", self.compare_fails("recover"))
         message = self.compare_fails()
         self.assertIn("FastAPI", message)
         self.assertIn("--with fastapi==0.168.3 before primitive-fastapi-worker", message)
@@ -377,6 +412,7 @@ class ExtensionTests(unittest.TestCase):
             with self.subTest(label):
                 change(self.helper)
                 self.compare_fails()
+                self.compare_fails("recover")
 
     def test_other_modes_work_without_helper(self):
         self.helper.unlink()

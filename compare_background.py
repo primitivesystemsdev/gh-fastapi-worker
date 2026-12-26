@@ -9,6 +9,7 @@ It checks the JSON on success. Exit code 3 indicates a missing dependency.
 """
 
 import asyncio
+import hashlib
 import json
 import os
 import subprocess
@@ -99,12 +100,14 @@ def stop_process(code, sent):
     os._exit(code)
 
 
-def durable_app(work, owner):
+def durable_app(work, owner, approved_revision=None):
     fastapi = load_fastapi()
     from report_jobs.routes import reports
 
     def approved(user, key, revision, batch):
-        return (user, key, batch) == (1, KEY, BATCH)
+        if approved_revision is None:
+            return (user, key, batch) == (1, KEY, BATCH)
+        return (user, key, revision, batch) == (owner, KEY, approved_revision, BATCH)
 
     app = fastapi.FastAPI()
     app.include_router(reports(Path(work, "jobs.db"), lambda: owner, approved))
@@ -146,25 +149,51 @@ def saved(work, name):
     print(path.read_text() if path.exists() else "null")
 
 
-def submit(work):
+def submit(work, revision=None):
     """POST to the durable router, then stop before any work is done."""
-    app = durable_app(work, 1)
+    app = durable_app(work, 1, revision)
     from report_jobs.jobs import Jobs
 
     Jobs(Path(work, "jobs.db")).init()
+    if revision is not None:
+        # Owner 2 goes first. A FIFO worker would finish the wrong report.
+        other = []
+        asyncio.run(request(durable_app(work, 2, revision), "POST", other))
+        print(json.dumps(delivered(other, 202)["body"]), flush=True)
     sent = []
     asyncio.run(request(app, "POST", sent))
+    if revision is not None:
+        delivered(sent, 202)
+        os._exit(STOPPED_AFTER_SUBMIT)  # Drop owner 1's entire reply.
     stop_process(STOPPED_AFTER_SUBMIT, sent)
 
 
-def receipts(work):
+def receipts(work, both=False):
     """GET the same report as its owner, then as a different owner."""
     responses = []
-    for owner, status in ((1, 200), (2, 404)):
+    for owner, status in ((1, 200), (2, 200 if both else 404)):
         sent = []
         asyncio.run(request(durable_app(work, owner), "GET", sent))
         responses.append(delivered(sent, status))
     print(json.dumps(responses))
+
+
+def finish_one(work, revision):
+    """Check owner 1's saved request against the approval before pickup."""
+    from report_jobs.jobs import Jobs, encode
+
+    jobs = Jobs(Path(work, "jobs.db"))
+    saved = jobs.read(1, KEY)
+    if jobs.revision != revision or saved != {
+        "id": KEY,
+        "state": "pending",
+        "revision": revision,
+        "inputSha256": hashlib.sha256(encode(BATCH).encode()).hexdigest(),
+    }:
+        raise RuntimeError("The saved receipt does not match the approval")
+    if not jobs.work_request(1, KEY):
+        raise RuntimeError("No pickup")
+    print(json.dumps(saved))
 
 
 # --- Parent process ---
@@ -230,16 +259,40 @@ def experiment(work):
     }
 
 
+def recovery(work):
+    # Synthetic approval before either POST. Only owner 2's receipt comes back.
+    revision = hashlib.sha256((HERE / "report_jobs" / "calculation.py").read_bytes()).hexdigest()
+    other = step("submit", work, revision, expect=STOPPED_AFTER_SUBMIT)
+    pending = step("finish_one", work, revision)
+    done, untouched = step("receipts", work, "both")
+    if pending != other or untouched["body"] != other:
+        raise RuntimeError("Expected the same inputs and an untouched second report")
+    finished = {"state": "succeeded", "result": {"minimumInvoices": 2}}
+    if done["body"] != {**pending, **finished}:
+        raise RuntimeError("Unexpected report")
+    return {
+        "id": pending["id"],
+        "lostStatus": 202,
+        "owner": 1,
+        "before": pending["state"],
+        "after": done["body"]["state"],
+        "minimumInvoices": done["body"]["result"]["minimumInvoices"],
+        "otherOwner": 2,
+        "otherBefore": other["state"],
+        "otherAfter": untouched["body"]["state"],
+    }
+
+
 def main():
     # Steps are not command-line options, so no argument can aim one at user data.
-    if len(sys.argv) != 1:
-        print("Error: This experiment takes no arguments.", file=sys.stderr)
+    if sys.argv[1:] not in ([], ["recover"]):
+        print("Error: Unexpected trial option.", file=sys.stderr)
         return 1
     try:
         with tempfile.TemporaryDirectory(
             prefix="compare-background-", dir=HERE
         ) as work:
-            report = experiment(work)
+            report = recovery(work) if sys.argv[1:] else experiment(work)
         line = (json.dumps(report) + "\n").encode()
         if os.write(1, line) != len(line):
             raise OSError("Short write")

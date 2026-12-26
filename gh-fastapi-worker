@@ -37,6 +37,7 @@ Add a first durable background worker to a FastAPI app.
 Commands:
   demo          Run one sample job with SQLite and a separate worker, then clean up
   compare       Stop after a 202 and compare BackgroundTasks with a saved job
+  recover       Lose a 202 and finish one of two owners' reports in a temporary queue
   init          Create ./report_jobs without overwriting anything
   check         Compare ./report_jobs with the bundled files without running them
   add-runner    Add ./run_worker.py for ongoing work without starting it
@@ -45,7 +46,7 @@ Commands:
 The runner commands need an unedited ./report_jobs and never open a queue.
 Run only one worker per existing approved queue, across all owners.
 The demo needs only Python with SQLite.
-Only compare needs FastAPI and Pydantic 2 in the tool's Python environment.
+Compare and recover need FastAPI and Pydantic 2 in the tool's Python environment.
 Requires Python 3.11-3.14 on macOS or Linux."""
 
 CREATED = """\
@@ -80,6 +81,19 @@ COMPARISON = {
         "minimumInvoices": 2,
         "otherOwnerStatus": 404,
     },
+}
+
+
+RECOVERY = {
+    "id": "march",
+    "lostStatus": 202,
+    "owner": 1,
+    "before": "pending",
+    "after": "succeeded",
+    "minimumInvoices": 2,
+    "otherOwner": 2,
+    "otherBefore": "pending",
+    "otherAfter": "pending",
 }
 
 
@@ -280,7 +294,7 @@ def demo(bundle):
     )
 
 
-def compare(bundle):
+def compare(bundle, *, recover=False):
     helper = "compare_background.py"
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     signal.signal(signal.SIGHUP, signal.default_int_handler)
@@ -296,8 +310,11 @@ def compare(bundle):
         write_files(package, bundle)
         write_files(folder, {helper: script})
         # Allow installed packages here only. Ignore caller imports and settings.
+        command = [sys.executable, "-IB", os.path.join(folder, helper)]
+        if recover:
+            command.append("recover")
         result = subprocess.run(
-            [sys.executable, "-IB", os.path.join(folder, helper)],
+            command,
             cwd=folder,
             env={},
             timeout=50,
@@ -308,12 +325,12 @@ def compare(bundle):
         )
     if result.returncode == 3:
         raise Failure(
-            "Use a trusted python3 with FastAPI and Pydantic 2 for compare. "
+            "Use a trusted python3 with FastAPI and Pydantic 2 for this trial. "
             "For uvx or uv tool run, add --with fastapi==0.168.3 before primitive-fastapi-worker."
         )
-    expected = json.dumps(COMPARISON)
+    expected = json.dumps(RECOVERY if recover else COMPARISON)
     if result.returncode != 0 or result.stdout != (expected + "\n").encode():
-        raise Failure("The comparison did not produce the expected report.")
+        raise Failure("The trial did not produce the expected report.")
     return result.stdout.decode().rstrip("\n")
 
 
@@ -321,6 +338,7 @@ def run(args):
     commands = {
         "demo": demo,
         "compare": compare,
+        "recover": lambda bundle: compare(bundle, recover=True),
         "init": init,
         "check": check,
         "add-runner": add_runner,
