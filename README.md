@@ -45,10 +45,10 @@ Use macOS or Linux with `env -S`, [GitHub CLI](https://cli.github.com/) and Pyth
 Check `gh extension list`. For a new install, run this from a trusted directory using your usual GitHub CLI account. The download needs GitHub.
 
 ```sh
-gh extension install primitivesystemsdev/gh-fastapi-worker --pin v1.7.0
+gh extension install primitivesystemsdev/gh-fastapi-worker --pin v1.7.1
 ```
 
-Keep v1.2.0 or v1.3.0 for `compare` and the original demo. For `recover`, v1.4.0 also works. Version 1.5.0 added `--confirm` to the runner. Version 1.6.0 added `init-postgres`. Version 1.6.1 fixes a SQLite receipt error in new copies of `report_jobs`. Version 1.7.0 adds `init-full-stack` for the Full Stack FastAPI Template. If you want to keep an older install, [try it with uvx](#recover-one-report-after-a-lost-202). GitHub CLI may show a [short commit ID](skills/fastapi-background-tasks/SKILL.md#check-the-source-first). Version 1.1.0 added `compare`. Version 1.0.0 still supports `demo`, `init` and `check`. For another version or source, check its instructions first.
+Keep v1.2.0 or v1.3.0 for `compare` and the original demo. For `recover`, v1.4.0 also works. Version 1.5.0 added `--confirm` to the runner. Version 1.6.0 added `init-postgres`. Version 1.6.1 fixes a SQLite receipt error in new copies of `report_jobs`. Version 1.7.0 added `init-full-stack` for the Full Stack FastAPI Template. Version 1.7.1 stops before creating a package that could hide a local Python module. If you want to keep an older install, [try it with uvx](#recover-one-report-after-a-lost-202). GitHub CLI may show a [short commit ID](skills/fastapi-background-tasks/SKILL.md#check-the-source-first). Version 1.1.0 added `compare`. Version 1.0.0 still supports `demo`, `init` and `check`. For another version or source, check its instructions first.
 
 ## Try one job
 
@@ -74,11 +74,11 @@ Check `gh fastapi-worker --help` for `recover`. With a version that lists it and
 gh fastapi-worker recover
 ```
 
-To try the same request without installing the extension, review [v1.7.0](https://github.com/primitivesystemsdev/gh-fastapi-worker/tree/v1.7.0) first. This command can download the source, Python and dependencies into an isolated environment.
+To try the same request without installing the extension, review [v1.7.1](https://github.com/primitivesystemsdev/gh-fastapi-worker/tree/v1.7.1) first. This command can download the source, Python and dependencies into an isolated environment.
 
 ```sh
 uvx --isolated --python 3.14 --with fastapi==0.168.3 \
-  --from 'git+https://github.com/primitivesystemsdev/gh-fastapi-worker@v1.7.0' \
+  --from 'git+https://github.com/primitivesystemsdev/gh-fastapi-worker@v1.7.1' \
   primitive-fastapi-worker recover
 ```
 
@@ -134,17 +134,17 @@ The [project skill](skills/fastapi-background-tasks/SKILL.md) gives the agent a 
 With GitHub CLI 2.94.0, preview the guide.
 
 ```sh
-gh skill preview primitivesystemsdev/gh-fastapi-worker fastapi-background-tasks@v1.7.0
+gh skill preview primitivesystemsdev/gh-fastapi-worker fastapi-background-tasks@v1.7.1
 ```
 
 Check `gh skill list` in a trusted Git project for an existing copy. To install the guide for Codex, run the following commands. For Claude Code, replace `codex` with `claude-code` in both.
 
 ```sh
-gh skill install primitivesystemsdev/gh-fastapi-worker fastapi-background-tasks --pin v1.7.0 --agent codex --scope project
+gh skill install primitivesystemsdev/gh-fastapi-worker fastapi-background-tasks --pin v1.7.1 --agent codex --scope project
 gh skill list --scope project --agent codex --json skillName,version,pinned
 ```
 
-Look for `fastapi-background-tasks`, version `v1.7.0` and `"pinned":true`. This adds instructions to the project. To run the comparison, [install the extension](#install) separately.
+Look for `fastapi-background-tasks`, version `v1.7.1` and `"pinned":true`. This adds instructions to the project. To run the comparison, [install the extension](#install) separately.
 
 ## Try a report in the Full Stack FastAPI Template
 
@@ -171,19 +171,19 @@ gh release download fastapi-postgres-worker-e0ca0c25 \
   --repo primitivesystemsdev/examples --pattern fastapi-postgres-worker.zip
 ```
 
-Keep the file zipped. In the same shell, choose one setup command. If you have v1.7.0, v1.6.1 or v1.6.0, use
+Keep the file zipped. In the same shell, choose one setup command. If you have v1.7.1, v1.7.0, v1.6.1 or v1.6.0, use
 
 ```sh
 report_dir=
 gh fastapi-worker init-postgres && report_dir="$PWD/fastapi-postgres-worker"
 ```
 
-With an older extension or without GitHub CLI, keep your setup and use uvx. Review [v1.7.0](https://github.com/primitivesystemsdev/gh-fastapi-worker/tree/v1.7.0) first. This command may download the source, Python and build dependencies.
+With an older extension or without GitHub CLI, keep your setup and use uvx. Review [v1.7.1](https://github.com/primitivesystemsdev/gh-fastapi-worker/tree/v1.7.1) first. This command may download the source, Python and build dependencies.
 
 ```sh
 report_dir=
 uvx --isolated --python 3.14 \
-  --from 'git+https://github.com/primitivesystemsdev/gh-fastapi-worker@v1.7.0' \
+  --from 'git+https://github.com/primitivesystemsdev/gh-fastapi-worker@v1.7.1' \
   primitive-fastapi-worker init-postgres && report_dir="$PWD/fastapi-postgres-worker"
 ```
 
@@ -215,6 +215,8 @@ If a POST returned 500, [check the original report](report_jobs/README.md#check-
 You can review the [receipt change](https://github.com/primitivesystemsdev/gh-fastapi-worker/compare/v1.6.0...v1.6.1)
 without replacing your calculation or queue.
 
+**Already import `report_jobs`?** Run both commands below in an empty private directory. A new package can hide an existing `report_jobs.py` or an installed module. Version 1.7.1 checks for a sibling file the current Python interpreter can import. Check your other import paths separately.
+
 From your app’s root or an empty private directory, create the eight files and compare them with the installed example.
 
 ```sh
@@ -225,6 +227,8 @@ gh fastapi-worker check
 `init` creates a new `report_jobs/` folder. It stops if that path exists. It leaves your app files, packages and databases alone. After an interruption, inspect any partial folder before continuing.
 
 `check` compares the eight files without importing your project. Other files are ignored. A mismatch after you edit the calculation is expected. It tells you that the files differ from this version of the extension. Keep your changes and the version that owns any pending jobs.
+
+If the name is taken, copy the checked folder into your app under an **unused** package name before creating a queue. For example, with `settlement_jobs/`, import `reports` from `settlement_jobs.routes` and run `python3 -EB -m unittest -v settlement_jobs.test_jobs` from its parent. Use that name throughout the [router guide](report_jobs/README.md), including the `init` and `work` commands. Skip the optional runner below. It imports `report_jobs` by name.
 
 ### Wait for a new request
 

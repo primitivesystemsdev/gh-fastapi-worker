@@ -254,6 +254,14 @@ class ExtensionTests(unittest.TestCase):
         self.assertIn("matches", self.succeeds("check"))
         self.assertEqual(snapshot(package), self.bundle)
 
+    def test_init_does_not_hide_an_existing_module(self):
+        for suffix in (".py", ".pyc", ".so"):
+            with self.subTest(suffix=suffix):
+                project = self.caller()
+                (project / "pyproject.toml").write_text('[project]\nname = "my-app"\n')
+                (project / (PACKAGE + suffix)).write_text(self.hostile)
+                self.refuses("init", project)
+
     def test_init_never_clobbers(self):
         outside = self.root / "outside"
         outside.mkdir()
