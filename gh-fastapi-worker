@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 from contextlib import contextmanager
+from importlib.machinery import all_suffixes
 
 PACKAGE = "report_jobs"
 REQUIRED = {
@@ -184,6 +185,12 @@ def check(bundle):
 
 
 def init(bundle):
+    # Python would import the new package before a sibling module of the same name.
+    if any(os.path.lexists(PACKAGE + suffix) for suffix in all_suffixes()):
+        raise Failure(
+            "A new package could hide an existing report_jobs module. "
+            "Nothing changed. Run init in an empty private directory."
+        )
     try:
         os.mkdir(PACKAGE, 0o700)
     except FileExistsError:
