@@ -17,9 +17,22 @@ A 202 response tells the caller that FastAPI accepted the request. The process c
 
 ## When the API and worker cannot share a disk
 
-If the app already uses PostgreSQL, consider the [FastAPI report worker](https://github.com/primitivesystemsdev/examples/blob/2b6bd650f1e11386be8521e772b63d2ce9c513e4/python/postgres_reports/README.md) for a short, repeatable calculation. It holds a row lock through the calculation. Prefer a renewable lease for long jobs. Keep existing jobs in their original store.
+**Already using Full Stack FastAPI Template with `CurrentUser` and PostgreSQL?** For a new report, use the template ZIP. Standalone `init-postgres` lacks the adapter.
 
-For a new trial, offer the [pinned ZIP](https://github.com/primitivesystemsdev/examples/releases/tag/fastapi-postgres-worker-e0ca0c25). Get permission before downloading it, unpacking it or running code. In a private directory containing only `fastapi-postgres-worker.zip`, [verify v1.6.1 or v1.6.0](#check-the-source-first) and run `gh fastapi-worker init-postgres` to check its checksum and unpack it. With an older extension, keep the installation and follow the ZIP release instructions.
+1. [Verify v1.7.0 or later](#check-the-source-first) and find `init-full-stack` in `gh fastapi-worker --help`, or stop.
+2. Ask permission to download and unpack. In an empty private directory, run
+
+   ```sh
+   gh release download fastapi-template-reports-691756d6 --repo primitivesystemsdev/examples --pattern fastapi-template-reports.zip &&
+   gh fastapi-worker init-full-stack
+   ```
+
+   Give the command the unopened ZIP. It verifies the checksum and 17 filenames before extracting. It leaves the app and database alone.
+3. Stop on any error. Review `fastapi-template-reports/README.md`. Leave the restart check to an operator with a synced template backend (Python 3.14), synthetic data and a disposable PostgreSQL database.
+
+For any other app that already uses PostgreSQL, consider the [FastAPI report worker](https://github.com/primitivesystemsdev/examples/blob/2b6bd650f1e11386be8521e772b63d2ce9c513e4/python/postgres_reports/README.md) for a short, repeatable calculation. It holds a row lock through the calculation. Prefer a renewable lease for long jobs. Keep existing jobs in their original store.
+
+For a new standalone trial, offer the [pinned ZIP](https://github.com/primitivesystemsdev/examples/releases/tag/fastapi-postgres-worker-e0ca0c25). Get permission before downloading it, unpacking it or running code. In a private directory containing only `fastapi-postgres-worker.zip`, [verify v1.7.0, v1.6.1 or v1.6.0](#check-the-source-first) and run `gh fastapi-worker init-postgres` to check its checksum and unpack it. With an older extension, keep the installation and follow the ZIP release instructions.
 
 Stop on any error. Review the files first. The preview saves nothing. Leave database setup and worker launch to the operator. Both PostgreSQL worker modes can take other owners' jobs.
 
@@ -29,13 +42,15 @@ The bundled `work` command handles one saved job and exits. Choose the optional 
 
 ## Recover a saved or uncertain request
 
-Skip the experiment and starter for a real request. With permission, GET the original ID through the app as the same authenticated owner. Match its revision and input digest to the approved values. Investigate a missing or mismatched receipt. Keep the queue and the release that accepted the work. Never run `init` or `init-postgres`, resubmit or approve again to recover.
+Skip the experiment and starter for a real request. With permission, GET the original ID through the app as the same authenticated owner. Match its revision and input digest to the approved values. Investigate a missing or mismatched receipt. Keep the queue and the release that accepted the work. Never run `init`, `init-postgres` or `init-full-stack`, resubmit or approve again to recover.
+
+For the template's `march` request, use `GET /api/v1/reports/march` as the original owner in the original app and database. Do not POST, recopy files, run setup, approve or launch a worker. The SQLite and standalone PostgreSQL examples use different stores and checks.
 
 ## Check a saved report without running the queue
 
 On a live app, use the authenticated owner GET above. This local SQLite check can read every owner's data and never replaces it.
 
-An authorized local operator can use `--confirm OWNER:ID` in the `run_worker.py` copied from [v1.6.1](https://github.com/primitivesystemsdev/gh-fastapi-worker/tree/v1.6.1), [v1.6.0](https://github.com/primitivesystemsdev/gh-fastapi-worker/tree/v1.6.0) or [v1.5.0](https://github.com/primitivesystemsdev/gh-fastapi-worker/tree/v1.5.0). Run it from the original trusted starter with its original reviewed files. `REPORT_DB` must be the absolute path to the original private queue, which must already exist and use a rollback journal. Leave older copied runners untouched.
+An authorized local operator can use `--confirm OWNER:ID` in the `run_worker.py` copied from [v1.7.0](https://github.com/primitivesystemsdev/gh-fastapi-worker/tree/v1.7.0), [v1.6.1](https://github.com/primitivesystemsdev/gh-fastapi-worker/tree/v1.6.1), [v1.6.0](https://github.com/primitivesystemsdev/gh-fastapi-worker/tree/v1.6.0) or [v1.5.0](https://github.com/primitivesystemsdev/gh-fastapi-worker/tree/v1.5.0). Run it from the original trusted starter with its original reviewed files. `REPORT_DB` must be the absolute path to the original private queue, which must already exist and use a rollback journal. Leave older copied runners untouched.
 
 This example uses synthetic inputs for owner 1 only.
 
@@ -57,26 +72,26 @@ On a nonzero exit, stop and preserve the original files.
 
 ## Check the source first
 
-The extension needs GitHub CLI on macOS or Linux and Python 3.11 through 3.14 with SQLite. Use v1.6.1 for a new install. Version 1.6.0 has the same commands. An extension update leaves existing app files unchanged. Version 1.5.0 includes all commands except `init-postgres`. A verified v1.4.0 still supports `recover`, the starter and comparison. A verified v1.2.0 or v1.3.0 supports the starter and comparison. An existing verified v1.1.0 can still run the comparison. Never upgrade automatically.
+The extension needs GitHub CLI on macOS or Linux and Python 3.11 through 3.14 with SQLite. Use v1.7.0 for a new install. Versions 1.6.1 and 1.6.0 have the same commands except `init-full-stack`. An extension update leaves existing app files unchanged. Version 1.5.0 includes all commands except `init-postgres` and `init-full-stack`. A verified v1.4.0 still supports `recover`, the starter and comparison. A verified v1.2.0 or v1.3.0 supports the starter and comparison. An existing verified v1.1.0 can still run the comparison. Never upgrade automatically.
 
 1. Check `gh extension list` with permission to contact GitHub. If another source uses the `fastapi-worker` name, leave it in place and stop.
-2. Review [v1.6.1](https://github.com/primitivesystemsdev/gh-fastapi-worker/tree/v1.6.1) for a new install and look up its commit. For an existing [v1.5.0](https://github.com/primitivesystemsdev/gh-fastapi-worker/tree/v1.5.0), [v1.4.0](https://github.com/primitivesystemsdev/gh-fastapi-worker/tree/v1.4.0), [v1.3.0](https://github.com/primitivesystemsdev/gh-fastapi-worker/tree/v1.3.0), [v1.2.0](https://github.com/primitivesystemsdev/gh-fastapi-worker/tree/v1.2.0) or [v1.1.0](https://github.com/primitivesystemsdev/gh-fastapi-worker/tree/v1.1.0), review that source and use its tag in the lookup. Stop if the tag is unavailable.
+2. Review [v1.7.0](https://github.com/primitivesystemsdev/gh-fastapi-worker/tree/v1.7.0) for a new install and look up its commit. For an existing [v1.6.1](https://github.com/primitivesystemsdev/gh-fastapi-worker/tree/v1.6.1), [v1.5.0](https://github.com/primitivesystemsdev/gh-fastapi-worker/tree/v1.5.0), [v1.4.0](https://github.com/primitivesystemsdev/gh-fastapi-worker/tree/v1.4.0), [v1.3.0](https://github.com/primitivesystemsdev/gh-fastapi-worker/tree/v1.3.0), [v1.2.0](https://github.com/primitivesystemsdev/gh-fastapi-worker/tree/v1.2.0) or [v1.1.0](https://github.com/primitivesystemsdev/gh-fastapi-worker/tree/v1.1.0), review that source and use its tag in the lookup. Stop if the tag is unavailable.
 
    ```sh
-   gh api repos/primitivesystemsdev/gh-fastapi-worker/git/ref/tags/v1.6.1 --jq .object.sha
+   gh api repos/primitivesystemsdev/gh-fastapi-worker/git/ref/tags/v1.7.0 --jq .object.sha
    ```
 
 3. Only if the extension is absent, get separate approval to install it.
 
    ```sh
-   gh extension install primitivesystemsdev/gh-fastapi-worker --pin v1.6.1
+   gh extension install primitivesystemsdev/gh-fastapi-worker --pin v1.7.0
    ```
 
 4. Check `gh extension list` for `primitivesystemsdev/gh-fastapi-worker` at the version you reviewed. If it shows a short ID, match the first eight characters from step 2. If the version is different or unclear, leave it in place and stop.
 
 ## Try it without GitHub CLI
 
-If GitHub CLI is unavailable, offer the [v1.6.1 checkout instructions](https://github.com/primitivesystemsdev/gh-fastapi-worker/blob/v1.6.1/README.md#try-it-without-github-cli). Verify the checkout with the user. With permission, run `python3 -ISB ./gh-fastapi-worker demo` there. It uses temporary files.
+If GitHub CLI is unavailable, offer the [v1.7.0 checkout instructions](https://github.com/primitivesystemsdev/gh-fastapi-worker/blob/v1.7.0/README.md#try-it-without-github-cli). Verify the checkout with the user. With permission, run `python3 -ISB ./gh-fastapi-worker demo` there. It uses temporary files.
 
 For the interruption comparison, the checkout also supports `uv tool run --isolated --python 3.14 --from . --with fastapi==0.168.3 primitive-fastapi-worker compare`. Get permission first. This can download Python and packages. Run from the reviewed checkout and leave the user's app alone.
 
@@ -102,7 +117,7 @@ Report what you observed and whether the loss matters for this task. This experi
 
 If a new app needs to recover **one** request after a lost 202, offer this trial before creating files. For a real request, [read the receipt](#recover-a-saved-or-uncertain-request) and stop.
 
-With a [verified v1.6.1, v1.6.0, v1.5.0 or v1.4.0 extension](#check-the-source-first), FastAPI and Pydantic 2, ask permission to run `gh fastapi-worker recover`. It uses a temporary database and synthetic data. An alternative [v1.4.0 uvx command](https://github.com/primitivesystemsdev/gh-fastapi-worker/blob/v1.4.0/README.md#recover-one-report-after-a-lost-202) needs permission to download and run code.
+With a [verified v1.7.0, v1.6.1, v1.6.0, v1.5.0 or v1.4.0 extension](#check-the-source-first), FastAPI and Pydantic 2, ask permission to run `gh fastapi-worker recover`. It uses a temporary database and synthetic data. An alternative [v1.4.0 uvx command](https://github.com/primitivesystemsdev/gh-fastapi-worker/blob/v1.4.0/README.md#recover-one-report-after-a-lost-202) needs permission to download and run code.
 
 Both owners use `march` and the same inputs. Expect owner 1 to go from `pending` to `succeeded` with `minimumInvoices` equal to 2. Owner 2 must stay `pending`. Stop on any other outcome. Running a queue-wide worker once can finish the wrong person's report.
 
@@ -110,7 +125,7 @@ Both owners use `march` and the same inputs. Expect owner 1 to go from `pending`
 
 If an earlier SQLite app returned 500 after a POST, [check the saved report](https://github.com/primitivesystemsdev/gh-fastapi-worker/blob/v1.6.1/report_jobs/README.md#check-a-saved-report-after-a-500) before suggesting another write. A missing reply can still mean the job was saved. Keep the original queue and calculation.
 
-For SQLite, first [verify v1.6.1, v1.6.0, v1.5.0, v1.4.0, v1.3.0 or v1.2.0](#check-the-source-first). If the user wants new files, suggest an empty trusted directory and get express authorization. These commands only copy or check files. Stop on any error and inspect partial files.
+For SQLite, first [verify v1.7.0, v1.6.1, v1.6.0, v1.5.0, v1.4.0, v1.3.0 or v1.2.0](#check-the-source-first). If the user wants new files, suggest an empty trusted directory and get express authorization. These commands only copy or check files. Stop on any error and inspect partial files.
 
 ```sh
 gh fastapi-worker init && gh fastapi-worker check

@@ -14,6 +14,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 TOOL, PACKAGE = "gh-fastapi-worker", "report_jobs"
 POSTGRES = "fastapi-postgres-worker"
+FULL_STACK = "fastapi-template-reports"
 RUNNER = "run_worker.py"
 RUNNER_SHA256 = "dfb4a0c8c6f128899090176aa112b4cefbc6cf38a1308cd264db330aa9199afc"
 MARKER = "PRIVATE-MARKER-7f3a"
@@ -195,6 +196,8 @@ class ExtensionTests(unittest.TestCase):
         for args in ((), ("-h",), ("--help",)):
             with self.subTest(args=args):
                 output = self.succeeds(*args)
+                self.assertIn("init-full-stack", output)
+                self.assertIn(FULL_STACK + ".zip", output)
                 for command in ("demo", "init", "init-postgres", "check", "compare", "recover"):
                     self.assertIn(command, output)
 
@@ -210,6 +213,7 @@ class ExtensionTests(unittest.TestCase):
             ("check", "extra"),
             ("init", "check"),
             ("init-postgres", "other.zip"),
+            ("init-full-stack", "other.zip"),
             ("compare", "--json"),
             ("recover", str(self.cwd / MARKER)),
             ("recover", "--work"),
@@ -316,6 +320,47 @@ class ExtensionTests(unittest.TestCase):
         target.rename(self.root / "keep")
         target.symlink_to(self.root / "keep")
         self.refuses("init-postgres", self.cwd)
+
+    def test_full_stack_only_unpacks_the_template_layout(self):
+        command = "init-full-stack"
+        self.refuses(command, self.cwd)
+        path = self.cwd / (FULL_STACK + ".zip")
+        folders = {
+            "": "LICENSE README.md",
+            "python/first_worker/": "__init__.py",
+            "python/first_worker/app_jobs/": "__init__.py calculation.py jobs.py routes.py",
+            "python/postgres_reports/": "__init__.py db.py routes.py schema.sql worker.py",
+            "python/postgres_reports/full_stack/": (
+                "__init__.py adapter.py approvals.sql check.py SavedMarchReport.tsx"
+            ),
+        }
+        files = [folder + name for folder, names in folders.items() for name in names.split()]
+        script = self.deploy / TOOL
+        original = script.read_text()
+        pin = "efa8093893b24998c40e616f5378baa9cd68d4a13e97f493a14586804a6d2f32"
+
+        def fixture(names):
+            with zipfile.ZipFile(path, "w") as archive:
+                for name in names:
+                    archive.writestr(f"{FULL_STACK}/{name}", self.hostile)
+            return hashlib.sha256(path.read_bytes()).hexdigest()
+
+        fixture(files)
+        self.refuses(command, self.cwd)
+        # A checksum match alone cannot admit a missing or renamed file.
+        for extra in ([], ["python/postgres_reports/full_stack/other.tsx"]):
+            partial = fixture(files[:-1] + extra)
+            script.write_text(original.replace(pin, partial))
+            self.refuses(command, self.cwd)
+
+        script.write_text(original.replace(pin, fixture(files)))
+        self.assertIn(f"{FULL_STACK}/README.md", self.succeeds(command))
+        target = self.cwd / FULL_STACK
+        actual = [str(p.relative_to(target)) for p in target.rglob("*") if p.is_file()]
+        self.assertCountEqual(actual, files)
+        for name in files:
+            self.assertEqual((target / name).read_text(), self.hostile)
+        self.refuses(command, self.cwd)
 
     def test_check_tolerates_unrelated_files(self):
         package = self.initialized_copy()

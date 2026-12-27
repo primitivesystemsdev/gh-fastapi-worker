@@ -26,6 +26,8 @@ RUNNER = "run_worker.py"
 RUNNER_SHA256 = "dfb4a0c8c6f128899090176aa112b4cefbc6cf38a1308cd264db330aa9199afc"
 POSTGRES = "fastapi-postgres-worker"
 POSTGRES_SHA256 = "33f295d886480f9875ec589d25c84ec0c1721268a368f2a1421452e7db51df2a"
+FULL_STACK = "fastapi-template-reports"
+FULL_STACK_SHA256 = "efa8093893b24998c40e616f5378baa9cd68d4a13e97f493a14586804a6d2f32"
 MAX_BYTES = 256 * 1024
 # NONBLOCK keeps a planted named pipe from hanging the command.
 READ = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
@@ -42,12 +44,15 @@ Commands:
   recover       Lose a 202 and finish one of two owners' reports in a temporary queue
   init          Create ./report_jobs without overwriting anything
   init-postgres Verify and unpack ./fastapi-postgres-worker.zip without running it
+  init-full-stack  Verify and unpack ./fastapi-template-reports.zip without running it
   check         Compare ./report_jobs with the bundled files without running them
   add-runner    Add ./run_worker.py for ongoing work without starting it
   check-runner  Compare ./report_jobs and ./run_worker.py without running them
 
 For init-postgres, download fastapi-postgres-worker.zip separately from
 https://github.com/primitivesystemsdev/examples/releases/tag/fastapi-postgres-worker-e0ca0c25
+For init-full-stack, download fastapi-template-reports.zip from
+https://github.com/primitivesystemsdev/examples/releases/tag/fastapi-template-reports-691756d6
 The runner commands need an unedited ./report_jobs and never open a queue.
 Run only one worker per existing approved queue, across all owners.
 The demo needs only Python with SQLite.
@@ -196,57 +201,88 @@ def init(bundle):
     return CREATED
 
 
-def init_postgres(_bundle):
+def unpack_verified(target, checksum, layout):
     import io
     import zipfile
 
     try:
         with open_folder(".") as folder:
-            data = read_file(folder, POSTGRES + ".zip", MAX_BYTES)
+            data = read_file(folder, target + ".zip", MAX_BYTES)
     except OSError:
         raise Failure(
-            "Expected a regular fastapi-postgres-worker.zip here. "
+            f"Expected a regular {target}.zip here. "
             "Get the release listed in --help and leave it zipped."
         ) from None
-    if hashlib.sha256(data).hexdigest() != POSTGRES_SHA256:
+    if hashlib.sha256(data).hexdigest() != checksum:
         raise Failure(
             "Unexpected ZIP checksum. Nothing changed. "
             "Check the release in --help and download it again in a fresh directory."
         )
 
     # Parse only the bytes we just verified. Keep all writes in the reviewed tree.
-    folders = {
-        POSTGRES: {},
-        f"{POSTGRES}/first_worker": {},
-        f"{POSTGRES}/first_worker/app_jobs": {},
-        f"{POSTGRES}/postgres_reports": {},
-    }
+    folders = {folder: {} for folder in layout}
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         for entry in archive.infolist():
             folder, name = os.path.split(entry.filename)
-            if folder not in folders or name in ("", ".", "..") or name in folders[folder]:
+            if entry.filename != f"{folder}/{name}" or folder not in folders:
+                raise Failure("Unexpected ZIP contents. Nothing changed.")
+            if name in ("", ".", "..") or name in folders[folder]:
                 raise Failure("Unexpected ZIP contents. Nothing changed.")
             folders[folder][name] = archive.read(entry)
+    for folder, names in layout.items():
+        if names is not None and folders[folder].keys() != names:
+            raise Failure("Unexpected ZIP contents. Nothing changed.")
 
     try:
-        os.mkdir(POSTGRES, 0o700)
+        os.mkdir(target, 0o700)
     except FileExistsError:
-        raise Failure("fastapi-postgres-worker already exists. Use a fresh directory.") from None
+        raise Failure(f"{target} already exists. Use a fresh directory.") from None
     except OSError:
-        raise Failure("Cannot create fastapi-postgres-worker here. Check write access.") from None
+        raise Failure(f"Cannot create {target} here. Check write access.") from None
     try:
         for folder, files in folders.items():
-            if folder != POSTGRES:
+            if folder != target:
                 os.mkdir(folder, 0o700)
             write_files(folder, files)
     except (OSError, KeyboardInterrupt):
         raise Failure(
-            "Setup did not finish. Review the partial fastapi-postgres-worker "
+            f"Setup did not finish. Review the partial {target} "
             "and retry in a fresh directory."
         ) from None
+
+
+def init_postgres(_bundle):
+    unpack_verified(POSTGRES, POSTGRES_SHA256, {
+        POSTGRES: None,
+        f"{POSTGRES}/first_worker": None,
+        f"{POSTGRES}/first_worker/app_jobs": None,
+        f"{POSTGRES}/postgres_reports": None,
+    })
     return (
         "Verified the ZIP and created fastapi-postgres-worker. No database was opened.\n"
         "Review fastapi-postgres-worker/README.md and the code before running the preview."
+    )
+
+
+def init_full_stack(_bundle):
+    python = f"{FULL_STACK}/python"
+    unpack_verified(FULL_STACK, FULL_STACK_SHA256, {
+        FULL_STACK: {"LICENSE", "README.md"},
+        python: set(),
+        f"{python}/first_worker": {"__init__.py"},
+        f"{python}/first_worker/app_jobs": {
+            "__init__.py", "calculation.py", "jobs.py", "routes.py",
+        },
+        f"{python}/postgres_reports": {
+            "__init__.py", "db.py", "routes.py", "schema.sql", "worker.py",
+        },
+        f"{python}/postgres_reports/full_stack": {
+            "__init__.py", "adapter.py", "approvals.sql", "check.py", "SavedMarchReport.tsx",
+        },
+    })
+    return (
+        "Verified the ZIP and created fastapi-template-reports. No app or database was opened.\n"
+        "Review fastapi-template-reports/README.md before trying the check on disposable PostgreSQL."
     )
 
 
@@ -400,6 +436,7 @@ def run(args):
         "recover": lambda bundle: compare(bundle, recover=True),
         "init": init,
         "init-postgres": init_postgres,
+        "init-full-stack": init_full_stack,
         "check": check,
         "add-runner": add_runner,
         "check-runner": check_runner,
