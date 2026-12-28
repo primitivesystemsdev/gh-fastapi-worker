@@ -1,6 +1,12 @@
 # Add a background worker to FastAPI with GitHub CLI
 
-Can a customer close the app after handing you a slow calculation? [Install the extension](#install) or [try it from a checkout](#try-it-without-github-cli). With the extension installed, run one job in a temporary SQLite queue.
+Can a customer close the app after handing you a slow calculation? [Install the extension](#install) or [try it from a checkout](#try-it-without-github-cli).
+
+- **One machine with a private, persistent disk?** [Add the SQLite worker](#add-the-worker-to-your-app).
+- **API and worker on different machines?** [Try the Postgres example](#use-postgresql-without-a-shared-disk) if both can reach the same primary. Skip the SQLite demo.
+- **Lost a reply?** Check the original [SQLite receipt](#read-the-sample-receipt) or [Postgres report](#recover-the-postgresql-report) before setup. Switching databases won’t move a saved job.
+
+With the extension installed, try one job in a temporary SQLite queue.
 
 ```sh
 gh fastapi-worker demo
@@ -12,9 +18,7 @@ What if FastAPI stops after HTTP 202? [Compare the worker with BackgroundTasks](
 
 Using the [Full Stack FastAPI Template](#try-a-report-in-the-full-stack-fastapi-template)? Try a report with its existing `CurrentUser` dependency.
 
-API and worker on separate machines? [Use your existing Postgres database](#use-postgresql-without-a-shared-disk).
-
-Lost the reply after submitting `march` in the [two-terminal example](#try-it-in-two-terminals)? [Read your saved receipt](#read-the-sample-receipt). For a fresh trial with two customers using the same ID, [recover just one report](#recover-one-report-after-a-lost-202).
+Want to keep a SQLite receipt? [Try it in two terminals](#try-it-in-two-terminals). For a fresh trial with two customers using the same ID, [recover just one report](#recover-one-report-after-a-lost-202).
 
 ## Try it without GitHub CLI
 
@@ -200,13 +204,31 @@ After success, review `fastapi-postgres-worker/README.md` and the code. Try the 
 (cd "${report_dir:?Finish setup in this shell first}" && python3 -EBS -m postgres_reports.preview)
 ```
 
-Expect `{"minimumInvoices":2}`. Two invoices for 6,000 cents match the 12,000-cent payment. The preview saves nothing. To see a **saved** result, follow [the disposable database test](https://github.com/primitivesystemsdev/examples/blob/2b6bd650f1e11386be8521e772b63d2ce9c513e4/python/postgres_reports/DOWNLOAD.md#test-a-restart-on-a-disposable-database) from inside the extracted folder. Expect four passes and zero skips.
+Expect `{"minimumInvoices":2}`. Two invoices for 6,000 cents match the 12,000-cent payment. The preview saves nothing.
+
+### Check a saved Postgres report
+
+Review `postgres_reports/test_reports.py` in the extracted folder. The tests create and drop schemas and need temporary tables. Use a **disposable database**, never your app database. Export `TEST_REPORT_DSN` privately for this test only.
+
+Run this in the setup shell if `python3` already has FastAPI, Pydantic 2, HTTPX and Psycopg 3. Otherwise use the [isolated uv command](https://github.com/primitivesystemsdev/examples/blob/2b6bd650f1e11386be8521e772b63d2ce9c513e4/python/postgres_reports/DOWNLOAD.md#test-a-restart-on-a-disposable-database) inside `fastapi-postgres-worker/`.
+
+```sh
+(
+  cd "${report_dir:?Finish setup in this shell first}" || exit 1
+  python3 -EB -c 'import os, sys
+if not os.getenv("TEST_REPORT_DSN", "").strip():
+    sys.exit("Export TEST_REPORT_DSN for a disposable database.")' &&
+  python3 -EB -m unittest -v postgres_reports.test_reports
+)
+```
+
+Expect **four passes and zero skips**. `OK (skipped=4)` means no database check ran. A fresh API process reads `march` with `"result":{"minimumInvoices":2}`. A separate test interrupts a worker and checks that another worker can finish its report.
 
 When [connecting your app](https://github.com/primitivesystemsdev/examples/blob/2b6bd650f1e11386be8521e772b63d2ce9c513e4/python/postgres_reports/README.md#mount-the-routes), keep both packages together. The worker takes eligible jobs across **all owners**.
 
 ### Recover the PostgreSQL report
 
-Lost the POST reply? As the original owner, GET the same URL and match `id`, `revision` and `inputSha256` to the approval. Read again if pending. Stop on a missing or mismatched receipt. Never resubmit or approve again to recover a reply.
+Lost the POST reply? As the original owner, read the same URL. For the example mounted at `/api`, use `GET /api/reports/march`. HTTP 200 can still mean `pending`. Match `id`, `revision` and `inputSha256` to the approval. Read again if pending. Stop on a missing or mismatched receipt. Never resubmit or approve again to recover a reply.
 
 ## Add the worker to your app
 
