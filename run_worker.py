@@ -1,6 +1,7 @@
 """Check one invoice receipt or run approved jobs from a private queue.
 
 --confirm reads one saved receipt. Supply the original approved JSON on stdin.
+Add --check-download FILE to compare the completed JSON from an authenticated GET.
 The worker modes cover current and future approved jobs for ALL owners.
 Neither mode creates or approves work. Run only one worker per queue.
 SIGINT or SIGTERM stops it after the current job is saved.
@@ -161,7 +162,25 @@ def original_batch():
     return encode(batch), len(invoices)
 
 
-def confirm(queue, identity, key):
+def check_download(path, expected):
+    """Compare the JSON contents, including the original calculation and input digests."""
+    try:
+        with open(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as file:
+            if not stat.S_ISREG(os.fstat(file.fileno()).st_mode):
+                raise ValueError
+            data = file.read(65537)
+        if len(data) > 65536:
+            raise ValueError
+        receipt = json.loads(data.decode("utf-8"), object_pairs_hook=unique_fields)
+        if encode(receipt) != encode(expected):
+            raise ValueError
+    except (OSError, ValueError, RecursionError):
+        raise QueueError(
+            "Cannot verify this download. Keep the file and check the original report with GET."
+        ) from None
+
+
+def confirm(queue, identity, key, download=None):
     try:
         expected, count = original_batch()
     except (OSError, ValueError, RecursionError):
@@ -173,6 +192,8 @@ def confirm(queue, identity, key):
     if payload != expected:
         raise QueueError("Different inputs. Check the original approval and queue.")
     if result is None:
+        if download is not None:
+            raise QueueError("Still pending. Check the original report again after the worker finishes.")
         return "pending"
     # Show only the bundled calculation's canonical, bounded answer.
     if type(result) is not str or len(result) > 65536:
@@ -183,6 +204,12 @@ def confirm(queue, identity, key):
     minimum = answer["minimumInvoices"]
     if minimum is not None and (type(minimum) is not int or not 1 <= minimum <= count):
         raise ValueError
+    if download is not None:
+        check_download(download, {
+            "id": key, "revision": revision, "state": "succeeded", "result": answer,
+            "inputSha256": hashlib.sha256(payload.encode()).hexdigest(),
+        })
+        return "Download matches the saved receipt."
     return f"succeeded minimumInvoices={json.dumps(minimum)}"
 
 
@@ -221,7 +248,13 @@ def main(argv=None):
         "--confirm", action="append", type=receipt_key, metavar="OWNER:ID",
         help="read one invoice receipt using a positive integer or UUID owner and report ID",
     )
+    parser.add_argument(
+        "--check-download", action="append", metavar="FILE",
+        help="with --confirm only, check a completed GET receipt saved as JSON",
+    )
     args = parser.parse_args(argv)
+    if args.check_download and (not args.confirm or len(args.check_download) != 1):
+        parser.error("Use one --check-download FILE with --confirm.")
     try:
         queue = Queue(args.database)
     except ValueError as error:
@@ -231,7 +264,8 @@ def main(argv=None):
         if len(args.confirm) != 1:
             parser.error("Expected one receipt.")
         try:
-            print(confirm(queue, *args.confirm[0]))
+            download = args.check_download[0] if args.check_download else None
+            print(confirm(queue, *args.confirm[0], download=download))
         except QueueError as error:
             sys.exit(str(error))
         except (OSError, sqlite3.Error, ValueError, RecursionError):

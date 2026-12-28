@@ -87,6 +87,32 @@ class WorkerTest(unittest.TestCase):
         self.assertEqual(self.confirm("--confirm", "1:-next", data=b'{"payment":125,"invoices":[50]}'),
                          "succeeded minimumInvoices=null")
 
+    def test_check_completed_json_download(self):
+        key = "private-id"
+        path = self.root / "SECRET receipt.json"
+        args = ("--confirm", "1:" + key, "--check-download", str(path))
+        pending = self.jobs.submit(1, key, BATCH)
+        path.write_text(json.dumps(pending))
+        self.assertIn("pending", self.confirm(*args, code=1))
+        self.assertTrue(self.jobs.work_request(1, key))
+        self.assertIn("Cannot verify", self.confirm(*args, code=1))
+        saved = self.jobs.read(1, key)
+        path.write_text(json.dumps(saved, indent=2, sort_keys=True))
+        self.assertEqual(self.confirm(*args), "Download matches the saved receipt.")
+        self.assertIn("Different inputs", self.confirm(*args, data=b'{"payment":126,"invoices":[50,75]}', code=1))
+        for change in ({"id": "april"}, {"revision": "0" * 64}, {"inputSha256": "0" * 64},
+                       {"result": {"minimumInvoices": 1}}, {"result": {"minimumInvoices": 2.0}},
+                       {"extra": "SECRET"}):
+            path.write_text(json.dumps({**saved, **change}))
+            self.assertIn("Cannot verify", self.confirm(*args, code=1))
+        for invalid in (b'{"id":"other",' + json.dumps(saved).encode()[1:], b"{" * 65537, b"\xff"):
+            path.write_bytes(invalid)
+            self.assertIn("Cannot verify", self.confirm(*args, code=1))
+        path.unlink()
+        self.assertIn("Cannot verify", self.confirm(*args, code=1))
+        path.symlink_to(self.path)
+        self.assertIn("Cannot verify", self.confirm(*args, code=1))
+
     def test_confirm_requires_original_inputs_and_revision(self):
         self.jobs.submit(1, "private-id", {"invoices": [60, 65], "payment": 125})
         self.assertTrue(self.jobs.work_request(1, "private-id"))
@@ -131,6 +157,8 @@ class WorkerTest(unittest.TestCase):
             ("--confirm",), ("--confirm", ""), ("--conf", "1:private-id"),
             (*flag, "--until-stopped"), ("--max-jobs", "1", *flag),
             (*flag, "--max-jobs", "1"), (*flag, *flag), (*flag, "SECRET"),
+            ("--max-jobs", "1", "--check-download", "SECRET"), (*flag, "--check-download"),
+            (*flag, "--check-download", "a", "--check-download", "b"),
             ("--confirm", "0:private-id"), ("--confirm", f"{2**63}:private-id"),
             ("--confirm", "1:invalid/SECRET"), ("--confirm", "1:" + "a" * 65),
         ):
