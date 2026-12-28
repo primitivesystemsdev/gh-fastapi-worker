@@ -1,12 +1,14 @@
 # Add a background worker to FastAPI with GitHub CLI
 
-Can a customer close the app after handing you a slow calculation? Save the approved inputs to SQLite, let a separate Python process do the work and read the answer after a restart.
+Can a customer close the app after handing you a slow calculation? [Install the extension](#install) or [try it from a checkout](#try-it-without-github-cli). With the extension installed, run one job in a temporary SQLite queue.
 
 ```sh
 gh fastapi-worker demo
 ```
 
-This [GitHub CLI extension](https://docs.github.com/en/github-cli/github-cli/creating-github-cli-extensions) includes an editable FastAPI router and a worker. The demo needs only Python and SQLite. It uses no network, model or web server. You can also [compare BackgroundTasks and a saved job in your browser](https://primitivesystemsdev.github.io/examples/fastapi/) or [start a worker that waits for new jobs](#wait-for-a-new-request).
+This [GitHub CLI extension](https://docs.github.com/en/github-cli/github-cli/creating-github-cli-extensions) includes an editable FastAPI router and a worker. The demo needs only Python and SQLite. After the first process exits, a worker matches two invoices to a sample payment of 125 cents. It uses no network, model or web server.
+
+What if FastAPI stops after HTTP 202? [Compare the worker with BackgroundTasks](#what-happens-if-the-process-stops-after-fastapi-sends-202) or [try it in your browser](https://primitivesystemsdev.github.io/examples/fastapi/). You can also [start a worker that waits for new jobs](#wait-for-a-new-request).
 
 Using the [Full Stack FastAPI Template](#try-a-report-in-the-full-stack-fastapi-template)? Try a report with its existing `CurrentUser` dependency.
 
