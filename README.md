@@ -302,6 +302,20 @@ This local operator check matches the owner, ID, inputs and calculation revision
 
 Use a trusted positive integer or dashed UUID owner and the original report ID. Anyone with access to the queue can read other owners’ reports. Keep sensitive inputs out of shell history by redirecting a private file with `< approved.json`. Only the bundled invoice format is supported, up to 64 KiB of UTF-8 JSON.
 
+#### Check a downloaded JSON receipt
+
+Using [the router in your app](report_jobs/README.md#connect-your-existing-app)? If the POST reply went missing, GET the original URL as the same signed-in owner. HTTP 200 can still mean `pending`. Once the state is `succeeded`, save that JSON privately as `march.json`. Never POST to check.
+
+Check `python3 -EBS run_worker.py --help` for `--check-download`. This option needs the 1.8.0 runner. For an older copy, keep using `--confirm` and read the original report URL again. Leave the existing queue and runner in place.
+
+The queue operator needs the original owner, ID and approved input. For owner 1 and report `march`, use the original `approved.json` containing `{"payment":125,"invoices":[50,75]}`.
+
+```sh
+python3 -EBS run_worker.py "$REPORT_DB" --confirm 1:march --check-download march.json < approved.json
+```
+
+Expect `Download matches the saved receipt.` and exit 0. This checks the ID, revision, input digest and answer, ignoring JSON spacing and key order. It cannot prove who downloaded identical contents. On failure, keep both files. [Check the queue](#read-the-sample-receipt) with `--confirm` alone on v1.5.0 or later.
+
 #### Keep taking work
 
 For an existing queue where the operator wants the worker to keep taking approved jobs, use this **instead** of the one-job command.
