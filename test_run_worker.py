@@ -119,6 +119,29 @@ class WorkerTest(unittest.TestCase):
         self.assertEqual(self.confirm("--confirm", "1:-next", data=b'{"payment":125,"invoices":[50]}'),
                          "succeeded minimumInvoices=null")
 
+    def test_check_invoice_csv(self):
+        path = self.root / "SECRET match.csv"
+        args = ("--confirm", "1:private-id", "--check-csv", str(path))
+        self.jobs.submit(1, "private-id", BATCH)
+        self.assertIn("pending", self.confirm(*args, code=1))
+        self.assertTrue(self.jobs.work_request(1, "private-id"))
+        original = b"payment_cents,matched,minimum_invoices\r\n125,yes,2\r\n"
+        path.write_bytes(original)
+        self.assertEqual(self.confirm(*args), "CSV bytes match the saved invoice result.")
+        self.assertIn("Different inputs", self.confirm(*args, data=b'{"payment":125,"invoices":[75,50]}', code=1))
+        for wrong in (original.replace(b"125", b"126"), original.rstrip(), original + b" "):
+            path.write_bytes(wrong)
+            self.assertIn("Cannot verify", self.confirm(*args, code=1))
+        self.confirm(*args, "--check-download", str(path), code=2)
+        self.confirm(*args, "--check-csv", str(path), code=2)
+        self.confirm("--max-jobs", "1", "--check-csv", str(path), code=2)
+        self.jobs.submit(1, "none", {"payment": 125, "invoices": [50]})
+        self.assertTrue(self.jobs.work_request(1, "none"))
+        path.write_bytes(original.replace(b"yes,2", b"no,"))
+        self.assertEqual(self.confirm("--confirm", "1:none", "--check-csv", str(path),
+                                      data=b'{"payment":125,"invoices":[50]}'),
+                         "CSV bytes match the saved invoice result.")
+
     def test_check_completed_json_download(self):
         key = "private-id"
         path = self.root / "SECRET receipt.json"
