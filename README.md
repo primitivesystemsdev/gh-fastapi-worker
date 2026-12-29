@@ -51,10 +51,10 @@ Use macOS or Linux with `env -S`, [GitHub CLI](https://cli.github.com/) and Pyth
 Check `gh extension list`. For a new install, run this from a trusted directory using your usual GitHub CLI account. The download needs GitHub.
 
 ```sh
-gh extension install primitivesystemsdev/gh-fastapi-worker --pin v1.8.0
+gh extension install primitivesystemsdev/gh-fastapi-worker --pin v1.9.0
 ```
 
-Keep v1.2.0 or v1.3.0 for `compare` and the original demo. For `recover`, v1.4.0 also works. Version 1.5.0 added `--confirm` to the runner. Version 1.6.0 added `init-postgres`. Version 1.6.1 fixes a SQLite receipt error in new copies of `report_jobs`. Version 1.7.0 added `init-full-stack` for the Full Stack FastAPI Template. Version 1.7.1 stops before creating a package that could hide a local Python module. Version 1.8.0 adds [a check for the downloaded report](#check-a-downloaded-json-receipt) to new runner copies. If you want to keep an older install, [try it with uvx](#recover-one-report-after-a-lost-202). GitHub CLI may show a [short commit ID](skills/fastapi-background-tasks/SKILL.md#check-the-source-first). Version 1.1.0 added `compare`. Version 1.0.0 still supports `demo`, `init` and `check`. For another version or source, check its instructions first.
+Keep v1.2.0 or v1.3.0 for `compare` and the original demo. For `recover`, v1.4.0 also works. Version 1.5.0 added `--confirm` to the runner. Version 1.6.0 added `init-postgres`. Version 1.6.1 fixes a SQLite receipt error in new copies of `report_jobs`. Version 1.7.0 added `init-full-stack` for the Full Stack FastAPI Template. Version 1.7.1 stops before creating a package that could hide a local Python module. [Version 1.8.0](https://github.com/primitivesystemsdev/gh-fastapi-worker/tree/v1.8.0) added [a check for the downloaded report](#check-a-downloaded-json-receipt) to new runner copies. Version 1.9.0 adds [one-report pickup](#finish-one-approved-report) to new runner copies. If you want to keep an older install, [try it with uvx](#recover-one-report-after-a-lost-202). GitHub CLI may show a [short commit ID](skills/fastapi-background-tasks/SKILL.md#check-the-source-first). Version 1.1.0 added `compare`. Version 1.0.0 still supports `demo`, `init` and `check`. For another version or source, check its instructions first.
 
 ## Try one job
 
@@ -80,17 +80,17 @@ Check `gh fastapi-worker --help` for `recover`. With a version that lists it and
 gh fastapi-worker recover
 ```
 
-To try the same request without installing the extension, review [v1.8.0](https://github.com/primitivesystemsdev/gh-fastapi-worker/tree/v1.8.0) first. This command can download the source, Python and dependencies into an isolated environment.
+To try the same request without installing the extension, review [v1.9.0](https://github.com/primitivesystemsdev/gh-fastapi-worker/tree/v1.9.0) first. This command can download the source, Python and dependencies into an isolated environment.
 
 ```sh
 uvx --isolated --python 3.14 --with fastapi==0.168.3 \
-  --from 'git+https://github.com/primitivesystemsdev/gh-fastapi-worker@v1.8.0' \
+  --from 'git+https://github.com/primitivesystemsdev/gh-fastapi-worker@v1.9.0' \
   primitive-fastapi-worker recover
 ```
 
 Expect owner 1 to go from `pending` to `succeeded` with `minimumInvoices: 2`. Owner 2 stays `pending`. The worker checks the owner, ID, calculation revision and input digest before calling `work_request(1, "march")`. A fresh FastAPI process reads both receipts. There is no second POST for owner 1.
 
-The trial uses synthetic approvals and a temporary SQLite queue. It takes no arguments, opens no port and removes the queue on exit. For an existing job, [check the original approval before pickup](https://github.com/primitivesystemsdev/fastapi-background-worker/blob/53fab26b27c87a469ee08419de9882491ff1a08d/README.md#finish-one-approved-report). A general worker can pick up a different customer’s report first.
+The trial uses synthetic approvals and a temporary SQLite queue. It takes no arguments, opens no port and removes the queue on exit. For an existing job, [check or finish one approved report](#finish-one-approved-report) with your copied runner. A general worker can pick up a different customer’s report first.
 
 ## What happens if the process stops after FastAPI sends 202?
 
@@ -140,17 +140,17 @@ The [project skill](skills/fastapi-background-tasks/SKILL.md) gives the agent a 
 With GitHub CLI 2.94.0, preview the guide.
 
 ```sh
-gh skill preview primitivesystemsdev/gh-fastapi-worker fastapi-background-tasks@v1.8.0
+gh skill preview primitivesystemsdev/gh-fastapi-worker fastapi-background-tasks@v1.9.0
 ```
 
 Check `gh skill list` in a trusted Git project for an existing copy. To install the guide for Codex, run the following commands. For Claude Code, replace `codex` with `claude-code` in both.
 
 ```sh
-gh skill install primitivesystemsdev/gh-fastapi-worker fastapi-background-tasks --pin v1.8.0 --agent codex --scope project
+gh skill install primitivesystemsdev/gh-fastapi-worker fastapi-background-tasks --pin v1.9.0 --agent codex --scope project
 gh skill list --scope project --agent codex --json skillName,version,pinned
 ```
 
-Look for `fastapi-background-tasks`, version `v1.8.0` and `"pinned":true`. This adds instructions to the project. To run the comparison, [install the extension](#install) separately.
+Look for `fastapi-background-tasks`, version `v1.9.0` and `"pinned":true`. This adds instructions to the project. To run the comparison, [install the extension](#install) separately.
 
 ## Try a report in the Full Stack FastAPI Template
 
@@ -177,19 +177,19 @@ gh release download fastapi-postgres-worker-e0ca0c25 \
   --repo primitivesystemsdev/examples --pattern fastapi-postgres-worker.zip
 ```
 
-Keep the file zipped. In the same shell, choose one setup command. If you have v1.8.0, v1.7.1, v1.7.0, v1.6.1 or v1.6.0, use
+Keep the file zipped. In the same shell, choose one setup command. If you have v1.9.0, v1.8.0, v1.7.1, v1.7.0, v1.6.1 or v1.6.0, use
 
 ```sh
 report_dir=
 gh fastapi-worker init-postgres && report_dir="$PWD/fastapi-postgres-worker"
 ```
 
-With an older extension or without GitHub CLI, keep your setup and use uvx. Review [v1.8.0](https://github.com/primitivesystemsdev/gh-fastapi-worker/tree/v1.8.0) first. This command may download the source, Python and build dependencies.
+With an older extension or without GitHub CLI, keep your setup and use uvx. Review [v1.9.0](https://github.com/primitivesystemsdev/gh-fastapi-worker/tree/v1.9.0) first. This command may download the source, Python and build dependencies.
 
 ```sh
 report_dir=
 uvx --isolated --python 3.14 \
-  --from 'git+https://github.com/primitivesystemsdev/gh-fastapi-worker@v1.8.0' \
+  --from 'git+https://github.com/primitivesystemsdev/gh-fastapi-worker@v1.9.0' \
   primitive-fastapi-worker init-postgres && report_dir="$PWD/fastapi-postgres-worker"
 ```
 
@@ -265,7 +265,29 @@ gh fastapi-worker check-runner
 
 `add-runner` creates one file. It stops if the path exists. Both commands compare the eight original files, and `check-runner` also compares the copy of `run_worker.py`. Neither opens a queue or starts a worker.
 
-**Run one worker per queue.** It can take approved work from **every owner** with a job in that file. There is no lock to keep a second worker out. Only use a private directory on persistent local disk with a calculation that is safe to repeat.
+**Run one worker per queue.** The waiting modes can take approved work from **every owner** with a job in that file. There is no lock to keep a second worker out. Only use a private directory on persistent local disk with a calculation that is safe to repeat.
+
+#### Finish one approved report
+
+The caller lost a 202 and another customer's job is first in line. As the signed-in owner, GET the original report URL first. Never POST to check. If the receipt is missing or different, stop. If it's already complete, use that answer.
+
+For the bundled invoice calculation, check `python3 -EBS run_worker.py --help` for both options below. They first appear in the v1.9.0 runner. Updating the extension leaves existing copies unchanged.
+
+**Older copy?** Keep the original worker and database together. On v1.5.0 through v1.8.0, [check the receipt](#read-the-sample-receipt) with `--confirm`. Never run setup again or replace the runner to recover a report.
+
+Set `REPORT_DB` to the app's original absolute SQLite path. Set `APPROVAL` to a private JSON file outside the project from your server's [original approval record](https://github.com/primitivesystemsdev/fastapi-background-worker/blob/666f19694521c315a7d9e479037e6f0bfcfa56a9/README.md#finish-one-approved-report). Supply only `owner` (positive integer or lowercase dashed UUID), `id`, `revision` and `batch` in up to 128 KiB. Keep invoice order. Never reconstruct the approval from a client request or the queue.
+
+```sh
+python3 -EBS run_worker.py "$REPORT_DB" --check-approved < "$APPROVAL"
+```
+
+This reads one receipt without picking up work. For `pending`, only if the operator wants this exact report and no other worker is running, run
+
+```sh
+python3 -EBS run_worker.py "$REPORT_DB" --finish-approved < "$APPROVAL"
+```
+
+Expect `succeeded`. A repeat leaves a saved result alone. Read the answer through the same authenticated GET. After an interruption check the receipt again. Avoid `--max-jobs 1` here because it may take a different customer's report.
 
 #### Try it in two terminals
 
@@ -328,7 +350,7 @@ Use a trusted positive integer or dashed UUID owner and the original report ID. 
 
 Using [the router in your app](report_jobs/README.md#connect-your-existing-app)? If the POST reply went missing, GET the original URL as the same signed-in owner. HTTP 200 can still mean `pending`. Once the state is `succeeded`, save that JSON privately as `march.json`. Never POST to check.
 
-Check `python3 -EBS run_worker.py --help` for `--check-download`. This option needs the 1.8.0 runner. For an older copy, keep using `--confirm` and read the original report URL again. Leave the existing queue and runner in place.
+Check `python3 -EBS run_worker.py --help` for `--check-download`. This option needs the v1.8.0 runner or later. For an older copy, keep using `--confirm` and read the original report URL again. Leave the existing queue and runner in place.
 
 The queue operator needs the original owner, ID and approved input. For owner 1 and report `march`, use the original `approved.json` containing `{"payment":125,"invoices":[50,75]}`.
 

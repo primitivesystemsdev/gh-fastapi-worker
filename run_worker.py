@@ -2,8 +2,10 @@
 
 --confirm reads one saved receipt. Supply the original approved JSON on stdin.
 Add --check-download FILE to compare the completed JSON from an authenticated GET.
-The worker modes cover current and future approved jobs for ALL owners.
-Neither mode creates or approves work. Run only one worker per queue.
+--check-approved reads one trusted approval snapshot from stdin without doing work.
+--finish-approved takes the same snapshot and runs only that pending invoice report.
+--max-jobs and --until-stopped take approved jobs for ALL owners.
+No mode creates or approves work. Run only one worker per queue.
 SIGINT or SIGTERM stops it after the current job is saved.
 """
 
@@ -22,6 +24,7 @@ from uuid import UUID
 from report_jobs.jobs import MODEL, READONLY_ROLLBACK, Jobs, check_source, encode, owner_key
 
 POLL_SECONDS = 1
+INVOICE_REVISION = "c30f883cd0d825adebbfa73f635be3e89ac3d5fa3bfb42c727e70d6f8bd30407"
 
 
 class QueueError(Exception):
@@ -144,13 +147,16 @@ def unique_fields(pairs):
     return fields
 
 
-def original_batch():
+def read_json(limit):
     if sys.stdin is None or sys.stdin.isatty():
         raise QueueError("Pipe the original approved invoice JSON on standard input.")
-    raw = sys.stdin.buffer.read(65537)
-    if len(raw) > 65536:
+    raw = sys.stdin.buffer.read(limit + 1)
+    if len(raw) > limit:
         raise ValueError
-    batch = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_fields)
+    return json.loads(raw.decode("utf-8"), object_pairs_hook=unique_fields)
+
+
+def invoice_batch(batch):
     # Match the bundled FastAPI Batch without importing the app or its dependencies.
     if type(batch) is not dict or set(batch) != {"payment", "invoices"}:
         raise ValueError
@@ -180,9 +186,57 @@ def check_download(path, expected):
         ) from None
 
 
+def invoice_answer(result, count):
+    # Show only the bundled calculation's canonical, bounded answer.
+    if type(result) is not str or len(result) > 65536:
+        raise ValueError
+    answer = json.loads(result)
+    if encode(answer) != result or set(answer) != {"minimumInvoices"}:
+        raise ValueError
+    minimum = answer["minimumInvoices"]
+    if minimum is not None and (type(minimum) is not int or not 1 <= minimum <= count):
+        raise ValueError
+    return answer
+
+
+def approved_report(queue, *, finish):
+    """Use the FastAPI starter's original server-side invoice approval."""
+    if queue.revision != INVOICE_REVISION:
+        raise QueueError("These modes require the bundled invoice calculation.")
+    snapshot = read_json(128 * 1024)
+    if type(snapshot) is not dict or set(snapshot) != {"owner", "id", "revision", "batch"}:
+        raise ValueError
+    owner = snapshot["owner"]
+    if type(owner) is str:
+        owner = UUID(owner)
+        if str(owner) != snapshot["owner"]:
+            raise ValueError
+    identity, key = owner_key(owner), snapshot["id"]
+    if type(key) is not str or not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", key):
+        raise ValueError
+    expected, count = invoice_batch(snapshot["batch"])
+
+    def matched_result():
+        revision, payload, result = queue.receipt_row(identity, key)
+        if revision != snapshot["revision"] or revision != queue.revision or payload != expected:
+            raise QueueError("Receipt mismatch. Check the original approval, queue and worker.")
+        return result
+
+    with queue:
+        result = matched_result()
+        if result is None:
+            if not finish:
+                return "pending"
+            if not queue.work_request(owner, key):
+                raise QueueError("No pickup. Check the original receipt before continuing.")
+            result = matched_result()
+        invoice_answer(result, count)
+        return "succeeded"
+
+
 def confirm(queue, identity, key, download=None):
     try:
-        expected, count = original_batch()
+        expected, count = invoice_batch(read_json(65536))
     except (OSError, ValueError, RecursionError):
         raise QueueError("Supply one valid approved invoice batch up to 64 KiB.") from None
     with queue:
@@ -195,15 +249,8 @@ def confirm(queue, identity, key, download=None):
         if download is not None:
             raise QueueError("Still pending. Check the original report again after the worker finishes.")
         return "pending"
-    # Show only the bundled calculation's canonical, bounded answer.
-    if type(result) is not str or len(result) > 65536:
-        raise ValueError
-    answer = json.loads(result)
-    if encode(answer) != result or set(answer) != {"minimumInvoices"}:
-        raise ValueError
+    answer = invoice_answer(result, count)
     minimum = answer["minimumInvoices"]
-    if minimum is not None and (type(minimum) is not int or not 1 <= minimum <= count):
-        raise ValueError
     if download is not None:
         check_download(download, {
             "id": key, "revision": revision, "state": "succeeded", "result": answer,
@@ -248,6 +295,14 @@ def main(argv=None):
         "--confirm", action="append", type=receipt_key, metavar="OWNER:ID",
         help="read one invoice receipt using a positive integer or UUID owner and report ID",
     )
+    extent.add_argument(
+        "--check-approved", action="store_true",
+        help="read the receipt matching an owner, id, revision and batch from stdin",
+    )
+    extent.add_argument(
+        "--finish-approved", action="store_true",
+        help="run only the pending invoice report matching that original approval",
+    )
     parser.add_argument(
         "--check-download", action="append", metavar="FILE",
         help="with --confirm only, check a completed GET receipt saved as JSON",
@@ -277,6 +332,16 @@ def main(argv=None):
 
     signal.signal(signal.SIGINT, request_stop)
     signal.signal(signal.SIGTERM, request_stop)
+
+    if args.check_approved or args.finish_approved:
+        try:
+            print(approved_report(queue, finish=args.finish_approved))
+        except QueueError as error:
+            sys.exit(str(error))
+        except Exception:
+            # Keep private approval fields and calculation errors out of terminal output.
+            sys.exit("Cannot confirm this report. Check the original approval and receipt.")
+        return
 
     completed = 0
     try:
