@@ -1,7 +1,7 @@
 """Check one invoice receipt or run approved jobs from a private queue.
 
 --confirm reads one saved receipt. Supply the original approved JSON on stdin.
-Add --check-download FILE to compare the completed JSON from an authenticated GET.
+Add --check-download FILE for completed GET JSON or --check-csv FILE for invoice CSV.
 --check-approved reads one trusted approval snapshot from stdin without doing work.
 --finish-approved takes the same snapshot and runs only that pending invoice report.
 --max-jobs and --until-stopped take approved jobs for ALL owners.
@@ -169,12 +169,16 @@ def invoice_batch(batch):
 
 
 def check_download(path, expected):
-    """Compare the JSON contents, including the original calculation and input digests."""
+    """Compare exact invoice CSV bytes or the decoded JSON receipt."""
     try:
         with open(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as file:
             if not stat.S_ISREG(os.fstat(file.fileno()).st_mode):
                 raise ValueError
             data = file.read(65537)
+        if isinstance(expected, bytes):
+            if data != expected:
+                raise ValueError
+            return
         if len(data) > 65536:
             raise ValueError
         receipt = json.loads(data.decode("utf-8"), object_pairs_hook=unique_fields)
@@ -234,9 +238,10 @@ def approved_report(queue, *, finish):
         return "succeeded"
 
 
-def confirm(queue, identity, key, download=None):
+def confirm(queue, identity, key, download=None, csv=None):
     try:
-        expected, count = invoice_batch(read_json(65536))
+        batch = read_json(65536)
+        expected, count = invoice_batch(batch)
     except (OSError, ValueError, RecursionError):
         raise QueueError("Supply one valid approved invoice batch up to 64 KiB.") from None
     with queue:
@@ -246,11 +251,19 @@ def confirm(queue, identity, key, download=None):
     if payload != expected:
         raise QueueError("Different inputs. Check the original approval and queue.")
     if result is None:
-        if download is not None:
+        if download is not None or csv is not None:
             raise QueueError("Still pending. Check the original report again after the worker finishes.")
         return "pending"
     answer = invoice_answer(result, count)
     minimum = answer["minimumInvoices"]
+    if csv is not None:
+        if revision != INVOICE_REVISION:
+            raise QueueError("CSV checks require the bundled invoice calculation.")
+        match = "no," if minimum is None else f"yes,{minimum}"
+        check_download(csv, (
+            f"payment_cents,matched,minimum_invoices\r\n{batch['payment']},{match}\r\n"
+        ).encode("ascii"))
+        return "CSV bytes match the saved invoice result."
     if download is not None:
         check_download(download, {
             "id": key, "revision": revision, "state": "succeeded", "result": answer,
@@ -303,13 +316,19 @@ def main(argv=None):
         "--finish-approved", action="store_true",
         help="run only the pending invoice report matching that original approval",
     )
-    parser.add_argument(
+    files = parser.add_mutually_exclusive_group()
+    files.add_argument(
         "--check-download", action="append", metavar="FILE",
         help="with --confirm only, check a completed GET receipt saved as JSON",
     )
+    files.add_argument(
+        "--check-csv", action="append", metavar="FILE",
+        help="with --confirm only, check exact bytes of a completed invoice CSV",
+    )
     args = parser.parse_args(argv)
-    if args.check_download and (not args.confirm or len(args.check_download) != 1):
-        parser.error("Use one --check-download FILE with --confirm.")
+    selected = args.check_download or args.check_csv
+    if selected and (not args.confirm or len(selected) != 1):
+        parser.error("Choose one file to check with --confirm.")
     try:
         queue = Queue(args.database)
     except ValueError as error:
@@ -320,7 +339,8 @@ def main(argv=None):
             parser.error("Expected one receipt.")
         try:
             download = args.check_download[0] if args.check_download else None
-            print(confirm(queue, *args.confirm[0], download=download))
+            csv = args.check_csv[0] if args.check_csv else None
+            print(confirm(queue, *args.confirm[0], download=download, csv=csv))
         except QueueError as error:
             sys.exit(str(error))
         except (OSError, sqlite3.Error, ValueError, RecursionError):

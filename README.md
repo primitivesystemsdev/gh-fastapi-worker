@@ -51,10 +51,10 @@ Use macOS or Linux with `env -S`, [GitHub CLI](https://cli.github.com/) and Pyth
 Check `gh extension list`. For a new install, run this from a trusted directory using your usual GitHub CLI account. The download needs GitHub.
 
 ```sh
-gh extension install primitivesystemsdev/gh-fastapi-worker --pin v1.9.0
+gh extension install primitivesystemsdev/gh-fastapi-worker --pin v1.10.0
 ```
 
-Keep v1.2.0 or v1.3.0 for `compare` and the original demo. For `recover`, v1.4.0 also works. Version 1.5.0 added `--confirm` to the runner. Version 1.6.0 added `init-postgres`. Version 1.6.1 fixes a SQLite receipt error in new copies of `report_jobs`. Version 1.7.0 added `init-full-stack` for the Full Stack FastAPI Template. Version 1.7.1 stops before creating a package that could hide a local Python module. [Version 1.8.0](https://github.com/primitivesystemsdev/gh-fastapi-worker/tree/v1.8.0) added [a check for the downloaded report](#check-a-downloaded-json-receipt) to new runner copies. Version 1.9.0 adds [one-report pickup](#finish-one-approved-report) to new runner copies. If you want to keep an older install, [try it with uvx](#recover-one-report-after-a-lost-202). GitHub CLI may show a [short commit ID](skills/fastapi-background-tasks/SKILL.md#check-the-source-first). Version 1.1.0 added `compare`. Version 1.0.0 still supports `demo`, `init` and `check`. For another version or source, check its instructions first.
+Keep v1.2.0 or v1.3.0 for `compare` and the original demo. For `recover`, v1.4.0 also works. Version 1.5.0 added `--confirm` to the runner. Version 1.6.0 added `init-postgres`. Version 1.6.1 fixes a SQLite receipt error in new copies of `report_jobs`. Version 1.7.0 added `init-full-stack` for the Full Stack FastAPI Template. Version 1.7.1 stops before creating a package that could hide a local Python module. [Version 1.8.0](https://github.com/primitivesystemsdev/gh-fastapi-worker/tree/v1.8.0) added [a check for the downloaded report](#check-a-downloaded-json-receipt) to new runner copies. Version 1.10.0 can [check a saved invoice CSV](#check-a-saved-invoice-csv). Version 1.9.0 added [one-report pickup](#finish-one-approved-report) to new runner copies. If you want to keep an older install, [try it with uvx](#recover-one-report-after-a-lost-202). GitHub CLI may show a [short commit ID](skills/fastapi-background-tasks/SKILL.md#check-the-source-first). Version 1.1.0 added `compare`. Version 1.0.0 still supports `demo`, `init` and `check`. For another version or source, check its instructions first.
 
 ## Try one job
 
@@ -80,11 +80,11 @@ Check `gh fastapi-worker --help` for `recover`. With a version that lists it and
 gh fastapi-worker recover
 ```
 
-To try the same request without installing the extension, review [v1.9.0](https://github.com/primitivesystemsdev/gh-fastapi-worker/tree/v1.9.0) first. This command can download the source, Python and dependencies into an isolated environment.
+To try the same request without installing the extension, review [v1.10.0](https://github.com/primitivesystemsdev/gh-fastapi-worker/tree/v1.10.0) first. This command can download the source, Python and dependencies into an isolated environment.
 
 ```sh
 uvx --isolated --python 3.14 --with fastapi==0.168.3 \
-  --from 'git+https://github.com/primitivesystemsdev/gh-fastapi-worker@v1.9.0' \
+  --from 'git+https://github.com/primitivesystemsdev/gh-fastapi-worker@v1.10.0' \
   primitive-fastapi-worker recover
 ```
 
@@ -140,17 +140,17 @@ The [project skill](skills/fastapi-background-tasks/SKILL.md) gives the agent a 
 With GitHub CLI 2.94.0, preview the guide.
 
 ```sh
-gh skill preview primitivesystemsdev/gh-fastapi-worker fastapi-background-tasks@v1.9.0
+gh skill preview primitivesystemsdev/gh-fastapi-worker fastapi-background-tasks@v1.10.0
 ```
 
 Check `gh skill list` in a trusted Git project for an existing copy. To install the guide for Codex, run the following commands. For Claude Code, replace `codex` with `claude-code` in both.
 
 ```sh
-gh skill install primitivesystemsdev/gh-fastapi-worker fastapi-background-tasks --pin v1.9.0 --agent codex --scope project
+gh skill install primitivesystemsdev/gh-fastapi-worker fastapi-background-tasks --pin v1.10.0 --agent codex --scope project
 gh skill list --scope project --agent codex --json skillName,version,pinned
 ```
 
-Look for `fastapi-background-tasks`, version `v1.9.0` and `"pinned":true`. This adds instructions to the project. To run the comparison, [install the extension](#install) separately.
+Look for `fastapi-background-tasks`, version `v1.10.0` and `"pinned":true`. This adds instructions to the project. To run the comparison, [install the extension](#install) separately.
 
 ## Try a report in the Full Stack FastAPI Template
 
@@ -177,19 +177,19 @@ gh release download fastapi-postgres-worker-e0ca0c25 \
   --repo primitivesystemsdev/examples --pattern fastapi-postgres-worker.zip
 ```
 
-Keep the file zipped. In the same shell, choose one setup command. If you have v1.9.0, v1.8.0, v1.7.1, v1.7.0, v1.6.1 or v1.6.0, use
+Keep the file zipped. In the same shell, choose one setup command. If you have v1.10.0, v1.9.0, v1.8.0, v1.7.1, v1.7.0, v1.6.1 or v1.6.0, use
 
 ```sh
 report_dir=
 gh fastapi-worker init-postgres && report_dir="$PWD/fastapi-postgres-worker"
 ```
 
-With an older extension or without GitHub CLI, keep your setup and use uvx. Review [v1.9.0](https://github.com/primitivesystemsdev/gh-fastapi-worker/tree/v1.9.0) first. This command may download the source, Python and build dependencies.
+With an older extension or without GitHub CLI, keep your setup and use uvx. Review [v1.10.0](https://github.com/primitivesystemsdev/gh-fastapi-worker/tree/v1.10.0) first. This command may download the source, Python and build dependencies.
 
 ```sh
 report_dir=
 uvx --isolated --python 3.14 \
-  --from 'git+https://github.com/primitivesystemsdev/gh-fastapi-worker@v1.9.0' \
+  --from 'git+https://github.com/primitivesystemsdev/gh-fastapi-worker@v1.10.0' \
   primitive-fastapi-worker init-postgres && report_dir="$PWD/fastapi-postgres-worker"
 ```
 
@@ -345,6 +345,18 @@ printf '%s\n' '{"payment":125,"invoices":[50,75]}' | python3 -EBS run_worker.py 
 This local operator check matches the owner, ID, inputs and calculation revision. It reads the existing private SQLite queue in rollback journal mode and checks the saved answer’s format. It never runs the calculation, submits work or repairs the queue.
 
 Use a trusted positive integer or dashed UUID owner and the original report ID. Anyone with access to the queue can read other owners’ reports. Keep sensitive inputs out of shell history by redirecting a private file with `< approved.json`. Only the bundled invoice format is supported, up to 64 KiB of UTF-8 JSON.
+
+#### Check a saved invoice CSV
+
+If your app uses the [FastAPI starter’s invoice CSV format](https://github.com/primitivesystemsdev/fastapi-background-worker/blob/246ff25fca3f6dec37aeba75d8c1fce34b72d191/report_csv.py), the queue operator can check an existing file with Python alone. Use the original worker directory, private queue and approved input. Check for `--check-csv` in `python3 -EBS run_worker.py --help`. If absent, keep the original runner and check the authenticated download in your app.
+
+For owner 1’s completed March sample, use the original `approved.json` containing `{"payment":125,"invoices":[50,75]}` and the file you already saved.
+
+```sh
+python3 -EBS run_worker.py "$REPORT_DB" --confirm 1:march --check-csv march.csv < approved.json
+```
+
+Expect `CSV bytes match the saved invoice result.` The check includes the final CRLF. The file has no owner or ID, so identical bytes cannot prove its origin. On failure, keep both files. Never submit again to check.
 
 #### Check a downloaded JSON receipt
 
