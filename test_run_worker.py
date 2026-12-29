@@ -72,6 +72,38 @@ class WorkerTest(unittest.TestCase):
             self.assertNotIn(private, message)
         return message
 
+    def test_finish_only_one_original_approval_and_replay(self):
+        first = UUID(int=42)
+        self.jobs.submit(first, "private-id", BATCH)
+        self.jobs.submit(1, "private-id", BATCH)
+        approval = {"owner": 1, "id": "private-id", "revision": self.jobs.revision, "batch": BATCH}
+        data = json.dumps(approval).encode()
+        self.assertEqual(self.confirm("--check-approved", data=data), "pending")
+        done = subprocess.run(self.command("--finish-approved"), input=data,
+                              capture_output=True, timeout=5)
+        self.assertEqual((done.returncode, done.stdout, done.stderr), (0, b"succeeded\n", b""))
+        self.assertEqual(self.confirm(), "succeeded minimumInvoices=2")
+        self.assertEqual(self.confirm("--finish-approved", data=data), "succeeded")
+        other = json.dumps({**approval, "owner": str(first)}).encode()
+        self.assertEqual(self.confirm("--check-approved", data=other), "pending")
+
+    def test_reject_mismatched_or_ambiguous_approval_without_writing(self):
+        self.jobs.submit(1, "private-id", BATCH)
+        approval = {"owner": 1, "id": "private-id", "revision": self.jobs.revision, "batch": BATCH}
+        for change in (
+            {"owner": True}, {"owner": 2}, {"id": "SECRET"}, {"revision": "0" * 64},
+            {"batch": {**BATCH, "invoices": [75, 50]}}, {"batch": {**BATCH, "payment": True}},
+            {"other": "SECRET"},
+        ):
+            self.confirm("--finish-approved", data=json.dumps({**approval, **change}).encode(), code=1)
+        data = json.dumps(approval).encode()
+        self.confirm("--finish-approved", data=b'{"owner": 2,' + data[1:], code=1)
+        self.confirm("--finish-approved", data=data + b" " * 131072, code=1)
+        for args in (("--check-approved",), ("--confirm", "1:private-id"),
+                     ("--max-jobs", "1"), ("--until-stopped",), ("--check-download", "SECRET")):
+            self.confirm("--finish-approved", *args, data=data, code=2)
+        self.assertEqual(self.confirm(), "pending")
+
     def test_confirm_before_and_after_one_named_pickup(self):
         owner = UUID(int=1)
         self.jobs.submit(owner, "private-id", BATCH)
@@ -204,6 +236,16 @@ class WorkerTest(unittest.TestCase):
             cwd=app, input=json.dumps(BATCH), text=True, capture_output=True, timeout=5,
         )
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "pending\n", ""))
+
+        # The selective worker only understands the bundled invoice contract.
+        approval = {"owner": 1, "id": "private-id", "revision": self.jobs.revision, "batch": BATCH}
+        result = subprocess.run(
+            [sys.executable, "-EBS", "run_worker.py", str(self.path), "--finish-approved"],
+            cwd=app, input=json.dumps(approval), text=True, capture_output=True, timeout=5,
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("bundled invoice", result.stderr)
+        self.assertEqual(self.jobs.read(1, "private-id")["state"], "pending")
 
     def test_idle_then_two_owners_and_a_limit(self):
         child = self.start("--max-jobs", "2")
