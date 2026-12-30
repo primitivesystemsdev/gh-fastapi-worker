@@ -197,6 +197,7 @@ class ExtensionTests(unittest.TestCase):
             with self.subTest(args=args):
                 output = self.succeeds(*args)
                 self.assertIn("init-full-stack", output)
+                self.assertIn("init-invoice-csv", output)
                 self.assertIn("Jobs.work_approved", output)
                 self.assertIn(FULL_STACK + ".zip", output)
                 for command in ("demo", "init", "init-postgres", "check", "compare", "recover"):
@@ -215,6 +216,7 @@ class ExtensionTests(unittest.TestCase):
             ("init", "check"),
             ("init-postgres", "other.zip"),
             ("init-full-stack", "other.zip"),
+            ("init-invoice-csv", "other"),
             ("compare", "--json"),
             ("recover", str(self.cwd / MARKER)),
             ("recover", "--work"),
@@ -255,6 +257,32 @@ class ExtensionTests(unittest.TestCase):
         self.assertEqual(package.stat().st_mode & 0o077, 0)
         self.assertIn("matches", self.succeeds("check"))
         self.assertEqual(snapshot(package), self.bundle)
+
+    def test_invoice_csv_copies_only_the_reviewed_demo(self):
+        command = "init-invoice-csv"
+        self.refuses(command, self.cwd)  # Optional assets missing.
+        scripts = ("invoice_csv.py", "check_invoice_csv.py")
+        expected = {PACKAGE: "other", **{f"{PACKAGE}/{n}": h for n, h in self.bundle.items()}}
+        for name in scripts:
+            source = HERE / (name + ".txt")
+            shutil.copy2(source, self.deploy)
+            expected[name] = hashlib.sha256(source.read_bytes()).hexdigest()
+
+        for path in (self.deploy / "invoice_csv.py.txt", self.deploy / PACKAGE / "jobs.py"):
+            data = path.read_bytes()
+            path.write_bytes(data[:-1] + b"!")
+            self.refuses(command, self.cwd)
+            path.write_bytes(data)
+
+        target = self.cwd / "invoice-demo"
+        before = set(self.cwd.iterdir())
+        self.assertIn("check_invoice_csv", self.succeeds(command))
+        self.assertEqual(set(self.cwd.iterdir()) - before, {target})
+        self.assertEqual(snapshot(target), expected)
+        self.assertEqual(target.stat().st_mode & 0o077, 0)
+        self.assertIn("matches", self.succeeds("check", cwd=target))
+        (target / "invoice_csv.py").write_text("edited")
+        self.refuses(command, self.cwd)
 
     def test_init_does_not_hide_an_existing_module(self):
         for suffix in (".py", ".pyc", ".so"):
