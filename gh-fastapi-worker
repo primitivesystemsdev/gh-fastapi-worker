@@ -29,6 +29,8 @@ POSTGRES = "fastapi-postgres-worker"
 POSTGRES_SHA256 = "33f295d886480f9875ec589d25c84ec0c1721268a368f2a1421452e7db51df2a"
 FULL_STACK = "fastapi-template-reports"
 FULL_STACK_SHA256 = "efa8093893b24998c40e616f5378baa9cd68d4a13e97f493a14586804a6d2f32"
+# SHA-256 of sorted-path shasum -a 256 lines for the 0.0.10 --invoice-csv output.
+INVOICE_SHA256 = "2ff90ee7f88f81b487660f7b8726eb85fb75c2205c7ca17f99568645d75fff4e"
 MAX_BYTES = 256 * 1024
 # NONBLOCK keeps a planted named pipe from hanging the command.
 READ = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
@@ -44,6 +46,7 @@ Commands:
   compare       Stop after a 202 and compare BackgroundTasks with a saved job
   recover       Lose a 202 and finish one of two owners' reports in a temporary queue
   init          Create ./report_jobs without overwriting anything
+  init-invoice-csv Create ./invoice-demo with a download route and test, without running it
   init-postgres Verify and unpack ./fastapi-postgres-worker.zip without running it
   init-full-stack  Verify and unpack ./fastapi-template-reports.zip without running it
   check         Compare ./report_jobs with the bundled files without running them
@@ -245,6 +248,10 @@ def unpack_verified(target, checksum, layout):
         if names is not None and folders[folder].keys() != names:
             raise Failure("Unexpected ZIP contents. Nothing changed.")
 
+    create_tree(target, folders)
+
+
+def create_tree(target, folders):
     try:
         os.mkdir(target, 0o700)
     except FileExistsError:
@@ -261,6 +268,33 @@ def unpack_verified(target, checksum, layout):
             f"Setup did not finish. Review the partial {target} "
             "and retry in a fresh directory."
         ) from None
+
+
+def init_invoice_csv(bundle):
+    try:
+        with open_folder(os.path.dirname(os.path.realpath(__file__))) as folder:
+            scripts = {
+                name: read_file(folder, name + ".txt", MAX_BYTES)
+                for name in ("invoice_csv.py", "check_invoice_csv.py")
+            }
+    except OSError:
+        raise Failure("Cannot read the bundled invoice demo. Check your installation.") from None
+
+    files = {f"{PACKAGE}/{name}": data for name, data in bundle.items()}
+    files.update(scripts)
+    manifest = "".join(
+        f"{hashlib.sha256(files[name]).hexdigest()}  {name}\n" for name in sorted(files)
+    )
+    if hashlib.sha256(manifest.encode("ascii")).hexdigest() != INVOICE_SHA256:
+        raise Failure("Unexpected invoice demo checksum. Check your installation. Nothing changed.")
+
+    target = "invoice-demo"
+    create_tree(target, {target: scripts, f"{target}/{PACKAGE}": bundle})
+    return (
+        "Created invoice-demo. No queue was opened.\n"
+        "Review the files first. With FastAPI, Pydantic 2 and HTTPX, run:\n"
+        "  cd invoice-demo && python3 -EsB -m unittest -v check_invoice_csv"
+    )
 
 
 def init_postgres(_bundle):
@@ -447,6 +481,7 @@ def run(args):
         "compare": compare,
         "recover": lambda bundle: compare(bundle, recover=True),
         "init": init,
+        "init-invoice-csv": init_invoice_csv,
         "init-postgres": init_postgres,
         "init-full-stack": init_full_stack,
         "check": check,
