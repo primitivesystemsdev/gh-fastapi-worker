@@ -1,11 +1,12 @@
 """Mount these routes under your app's authentication and approval policy."""
 
+import json
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from .jobs import Conflict, Jobs, owner_key
+from .jobs import Conflict, Jobs, encode, owner_key
 
 Cents = Annotated[int, Field(ge=1, le=250_000)]
 Key = Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{1,64}$")]
@@ -32,7 +33,11 @@ class Batch(BaseModel):
     payment: Cents
 
 
-def reports(database, current_owner, approved):
+def reports(database, current_owner, approved, *, batch_model: type[BaseModel] = Batch):
+    """Bind one application-defined request schema to this calculation."""
+    if (not isinstance(batch_model, type) or batch_model is BaseModel
+            or not issubclass(batch_model, BaseModel)):
+        raise TypeError("Supply a Pydantic request model class.")
     jobs = Jobs(database)
     router = APIRouter(responses={403: {"description": "Access or approval required"}})
     no_store = {"Cache-Control": "no-store"}
@@ -61,11 +66,18 @@ def reports(database, current_owner, approved):
         202: {"model": Pending, "description": "Waiting for the worker", "headers": location},
         409: {"description": "ID used for different work"},
     })
-    def submit(key: Key, batch: Batch, response: Response, user=Depends(owner)):
-        if approved(user, key, jobs.revision, batch.model_dump()) is not True:
+    def submit(key: Key, batch: batch_model, response: Response, user=Depends(owner)):
+        # Serialize once. The approval callback cannot mutate the saved input.
+        try:
+            snapshot = encode(batch.model_dump())
+        except (TypeError, ValueError, OverflowError, RecursionError):
+            raise HTTPException(
+                422, "Expected a nonempty JSON object up to 64 KiB.", headers=no_store,
+            ) from None
+        if approved(user, key, jobs.revision, json.loads(snapshot)) is not True:
             raise HTTPException(403, headers=no_store)
         try:
-            receipt = jobs.submit(user, key, batch.model_dump())
+            receipt = jobs.submit(user, key, json.loads(snapshot))
         except Conflict:
             raise HTTPException(
                 409, "Request ID already used for different work.", headers=no_store,

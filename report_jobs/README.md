@@ -23,6 +23,10 @@ How few invoices could explain a payment of 125 cents? With invoices for
 answer is one. Each request can supply a different batch. The API saves
 the approved inputs to SQLite. A second process does the search.
 Both run locally. You can test this with synthetic data and no account.
+The default model accepts up to 100 invoices and amounts up to 250,000
+cents. No exact match returns `{"minimumInvoices":null}`.
+
+Already have a pure function? [Use your own request model](#adapt-the-calculation).
 
 ## Try two owners offline
 
@@ -37,14 +41,22 @@ uv run --isolated --no-project --with fastapi==0.168.3 --with httpx==0.29.0 \
   python -EB -m unittest -v report_jobs.test_jobs
 ```
 
-Expect five passing tests. One submits different batches for two
+Expect six passing tests before replacing `calculation.py`. Four depend
+on the invoice example. One submits different batches for two
 synthetic owners (`1` and `UUID(int=1)`) using the same request ID.
 It drops the approval grants and reads the results after two separate
-worker processes finish. The others check request pickup and that
-replacement code, even with only new line endings, leaves old work
-pending and reports it. None opens a port or uses a real account.
+worker processes finish. In `test_custom_report`, two owners request the
+same sales total for May. The worker finishes the second request first
+and leaves the earlier one pending for ordinary pickup. The other tests
+check that work survives a new release, even a line-ending change.
+No test opens a port or uses a real account.
 
 ## Connect your existing app
+
+Already load invoices from your database? [Keep your authenticated handler](https://github.com/primitivesystemsdev/fastapi-background-worker/blob/0c290e0ed6cb24bea6315f4a97c35f40a4365922/README.md#already-have-the-invoices-on-your-server)
+and use the same URL. Commit the approved snapshot first.
+Save the job before returning 202. Leave only work you can afford to
+lose or repeat in `BackgroundTasks`.
 
 Review these files before using them. Keep a private directory on one
 persistent local disk outside the application releases. Supply the **same
@@ -53,27 +65,39 @@ deployment configuration. Initialize the file once, never on startup.
 For a new private directory on a development machine, run this from
 the parent of `report_jobs` and use the same path in both terminals.
 
+Already have a queue or lost a reply? Skip setup. Restore the original
+`REPORT_DB` and check the receipt as the same owner.
+
 The Bash and Zsh commands use `python3`. Substitute `python` if that's
 your project's launcher. Before switching terminals, run
 `python3 -ISB -c 'import sys; print(sys.executable)'`. In the other
 terminal, quote the printed path in place of `python3` and set `REPORT_DB`
-to the original absolute path. Skip `init` if you already have a queue.
+to the original absolute path.
 
 ```sh
-export REPORT_DB="$HOME/.report-jobs/reports.sqlite"
-mkdir -m 700 "$HOME/.report-jobs" &&
-  python3 -EBS -m report_jobs init "$REPORT_DB"
+if [[ -n ${REPORT_DB:-} ]]; then
+  echo 'REPORT_DB is already set. Check the original queue.' >&2
+else
+  python3 -ISB -c 'import sqlite3, sys
+if sys.version_info < (3, 11): raise SystemExit("Use Python 3.11 or later.")' &&
+    mkdir -m 700 "$HOME/.report-jobs" &&
+    export REPORT_DB="$HOME/.report-jobs/reports.sqlite" &&
+    python3 -EBS -m report_jobs init "$REPORT_DB"
+fi
 ```
 
-Stop if either command fails. If only the Python command was missing,
-confirm that `mkdir` just created this empty directory and `REPORT_DB`
-is unchanged. Then run only the `init` line with the correct interpreter.
-An existing file may hold approved work.
+If setup reports `REPORT_DB is already set`, check the original queue.
+If you deliberately selected a **new**, unused absolute path in a
+private directory, run just the `init` line with that path.
+If an older command created the directory but couldn't find Python,
+first confirm that the directory is new and empty and the path is
+unchanged. Wait for `Created the queue.` Stop on any error.
+
 If the worker cannot open it, check the absolute path, disk mount and
 permissions in both terminals. Keep the original queue. Running `init` at
 a new path would leave the old requests behind.
 
-Mount the router in your existing FastAPI app. Here `current_owner` is
+For a new route, mount the router in your app. Here `current_owner` is
 your app's authentication dependency. It must check access on every read
 and submission. Return a stable `int` from 1 through `2**63 - 1` or a
 `uuid.UUID` object. For an authenticated record with a UUID string,
@@ -101,9 +125,9 @@ Return `True` only for an existing, explicit operator approval of **all
 four values**. Check trusted server records. Neither a user field nor
 possession of the URL grants permission. The revision is the SHA-256 of
 the reviewed `calculation.py` bytes. A batch is a validated dictionary
-with whole cents. Acceptance authorizes later work even if the grant is
-removed. Removing the grant blocks another POST, even for an exact replay.
-See `test_jobs.py` for a synthetic policy.
+of whole cents for the default invoice model. Acceptance authorizes
+later work even if the grant is removed. Removing the grant blocks another
+POST, even for an exact replay. See `test_jobs.py` for a synthetic policy.
 
 1. Save a unique ID before sending anything. After approval, POST
    `{"invoices":[50,75],"payment":125}` to `/api/reports/march`.
@@ -168,13 +192,14 @@ Use the release that accepted the original work.
    compare its `revision` with the output of this command. Stop if they differ.
 
    ```sh
-   python3 -ISB -c 'import hashlib, pathlib
-   print(hashlib.sha256(pathlib.Path("report_jobs/calculation.py").read_bytes()).hexdigest())'
+   python3 -ISB -c 'import hashlib, pathlib; print(hashlib.sha256(pathlib.Path("report_jobs/calculation.py").read_bytes()).hexdigest())'
    ```
 
-4. From that same directory, run
-   `python3 -EBS -m report_jobs work "$REPORT_DB"` once per job, using the
-   original absolute path. Then return to the new release.
+4. From that same directory, run the original worker once per job with
+   the original absolute path. For the invoice example, run
+   `python3 -EBS -m report_jobs work "$REPORT_DB"`. If your calculation
+   imports installed packages, use the restored virtual environment and
+   `python3 -EsB -m report_jobs work "$REPORT_DB"`. Then return to the new release.
 
 Older releases can report no work and exit successfully while jobs for a
 different revision remain pending. Check the saved receipts again. Run
@@ -182,12 +207,79 @@ newer work from its own reviewed release.
 
 ## Adapt the calculation
 
-Change the bounded `Batch` model in `routes.py` and the self-contained pure
-function in `calculation.py` together. Return a nonempty JSON object.
-Each encoded input and output must fit in 64 KiB. The example accepts up
-to 100 invoices and amounts up to 250,000 cents. No exact match returns
-`{"minimumInvoices":null}`. The worker command uses `-S`, which skips
-site-packages. Keep this example self-contained with the standard library.
+Already have a pure function such as `sales.total(amounts)`? Use a fresh
+queue for the new calculation. Replace the invoice router mount above
+with your own bounded Pydantic request model and the same access checks.
+For copies generated with 0.0.7 or earlier, compare your router with
+[routes.py](routes.py) first. Those versions lack `batch_model`.
+
+```python
+import os
+from pydantic import BaseModel, ConfigDict, Field
+from report_jobs.routes import reports
+
+class Sales(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    amounts: list[int] = Field(min_length=1, max_length=100)
+
+app.include_router(
+    reports(os.environ["REPORT_DB"], current_owner, approved, batch_model=Sales),
+    prefix="/api",
+)
+```
+
+Replace `report_jobs/calculation.py` with this adapter. Only the worker
+imports it. For a local example, put `def total(amounts): return sum(amounts)`
+in a new `sales.py` beside `report_jobs/`.
+
+```python
+from sales import total
+
+def calculate(batch):
+    return {"total": total(batch["amounts"])}
+```
+
+Approve the validated `model_dump()` dictionary, including any defaults.
+Use those keys in `calculate`. They can differ from the input aliases.
+Input and result must each be a nonempty JSON object up to 64 KiB.
+Use JSON types in the model. For example, after approval POST
+`{"amounts":[17,23]}` to `/api/reports/may`. Stop the app after 202.
+If the reply is lost, GET that URL as the same owner and match the
+revision and input digest to the original approval. Never POST to check.
+
+### Finish just this owner's report
+
+The `work` command takes the oldest pending job for this revision, even
+if it belongs to another owner. See [the offline test](#try-two-owners-offline)
+for two owners using `may`. To try `work_approved`, use a fresh router
+generated with the 0.0.9 wheel or copied from the same source. Wheels
+through 0.0.8 lack this method. Keep existing queues with their original
+release.
+
+For a matching pending receipt, stop other workers. In a separate worker
+process, pass the typed owner, ID, revision and validated batch from the
+original server-side approval. Never take them from the browser or rebuild
+them from the queue.
+
+```python
+import os
+from report_jobs.jobs import Jobs
+
+def finish_report(owner, key, revision, batch):
+    jobs = Jobs(os.environ["REPORT_DB"])
+    return jobs.work_approved(owner, key, revision, batch)
+```
+
+`True` means the worker saved a result. `False` means the matching result
+was already saved. On `Conflict` or any error, stop and check the original
+approval, database and worker release. After success, restart the app
+and GET the same URL as the same owner. With the sum above, expect
+`{"total":40}` in `result`.
+
+For ordinary pickup in queue order, use the project's virtual environment.
+Run `python3 -EsB -m report_jobs work "$REPORT_DB"` from the app directory.
+Lowercase `-s` keeps installed project dependencies available in the
+virtual environment. Uppercase `-S` skips them.
 
 Only `calculation.py` is hashed. Keep each release immutable, including
 its Python runtime. A changed helper or dependency with unchanged
