@@ -56,6 +56,7 @@ For init-full-stack, download fastapi-template-reports.zip from
 https://github.com/primitivesystemsdev/examples/releases/tag/fastapi-template-reports-691756d6
 The runner commands need an unedited ./report_jobs and never open a queue.
 New runners can check or finish one invoice from its original approval snapshot.
+For a custom report, init copies a router with batch_model and Jobs.work_approved.
 Run only one worker per existing approved queue, across all owners.
 The demo needs only Python with SQLite.
 Compare and recover need FastAPI and Pydantic 2 in the tool's Python environment.
@@ -65,6 +66,7 @@ CREATED = """\
 Created report_jobs.
 Read report_jobs/README.md and review the router and tests.
 Run the check command with this same tool before you edit anything.
+For a custom report, see "Adapt the calculation" in report_jobs/README.md.
 No packages were installed in your app and no queue was created."""
 
 ADDED = """\

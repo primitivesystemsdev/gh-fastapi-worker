@@ -3,6 +3,7 @@
 Can a customer close the app after handing you a slow calculation? [Install the extension](#install) or [try it from a checkout](#try-it-without-github-cli).
 
 - **One machine with a private, persistent disk?** [Add the SQLite worker](#add-the-worker-to-your-app).
+- **Already have a Python function?** [Try a sales total for two customers](#try-your-own-report) with the editable SQLite router.
 - **API and worker on different machines?** [Try the Postgres example](#use-postgresql-without-a-shared-disk) if both can reach the same primary. Skip the SQLite demo.
 - **Lost a reply?** Check the original [SQLite receipt](#read-the-sample-receipt) or [Postgres report](#recover-the-postgresql-report) before setup. Switching databases won’t move a saved job.
 
@@ -48,10 +49,10 @@ Only after `Worker files ready`, [try it in two terminals](#try-it-in-two-termin
 
 Use macOS or Linux with `env -S`, [GitHub CLI](https://cli.github.com/) and Python 3.11 to 3.14 with SQLite. Check that `python3` on your PATH is the interpreter you want. Review [the command](gh-fastapi-worker), [the comparison helper](compare_background.py), [the optional worker](run_worker.py) and [the files it copies](report_jobs/) first. `compare` and `recover` need FastAPI.
 
-Check `gh extension list`. For a new install, run this from a trusted directory using your usual GitHub CLI account. The download needs GitHub.
+Check the installed version with `gh extension list`. The extension has no `--version` flag. For a new install, run this from a trusted directory using your usual GitHub CLI account. The download needs GitHub.
 
 ```sh
-gh extension install primitivesystemsdev/gh-fastapi-worker --pin v1.10.0
+gh extension install primitivesystemsdev/gh-fastapi-worker --pin v1.11.0
 ```
 
 Keep v1.2.0 or v1.3.0 for `compare` and the original demo. For `recover`, v1.4.0 also works. Version 1.5.0 added `--confirm` to the runner. Version 1.6.0 added `init-postgres`. Version 1.6.1 fixes a SQLite receipt error in new copies of `report_jobs`. Version 1.7.0 added `init-full-stack` for the Full Stack FastAPI Template. Version 1.7.1 stops before creating a package that could hide a local Python module. [Version 1.8.0](https://github.com/primitivesystemsdev/gh-fastapi-worker/tree/v1.8.0) added [a check for the downloaded report](#check-a-downloaded-json-receipt) to new runner copies. Version 1.10.0 can [check a saved invoice CSV](#check-a-saved-invoice-csv). Version 1.9.0 added [one-report pickup](#finish-one-approved-report) to new runner copies. If you want to keep an older install, [try it with uvx](#recover-one-report-after-a-lost-202). GitHub CLI may show a [short commit ID](skills/fastapi-background-tasks/SKILL.md#check-the-source-first). Version 1.1.0 added `compare`. Version 1.0.0 still supports `demo`, `init` and `check`. For another version or source, check its instructions first.
@@ -80,15 +81,15 @@ Check `gh fastapi-worker --help` for `recover`. With a version that lists it and
 gh fastapi-worker recover
 ```
 
-To try the same request without installing the extension, review [v1.10.0](https://github.com/primitivesystemsdev/gh-fastapi-worker/tree/v1.10.0) first. This command can download the source, Python and dependencies into an isolated environment.
+To try the same request without installing the extension, review [v1.11.0](https://github.com/primitivesystemsdev/gh-fastapi-worker/tree/v1.11.0) first. This command can download the source, Python and dependencies into an isolated environment.
 
 ```sh
 uvx --isolated --python 3.14 --with fastapi==0.168.3 \
-  --from 'git+https://github.com/primitivesystemsdev/gh-fastapi-worker@v1.10.0' \
+  --from 'git+https://github.com/primitivesystemsdev/gh-fastapi-worker@v1.11.0' \
   primitive-fastapi-worker recover
 ```
 
-Expect owner 1 to go from `pending` to `succeeded` with `minimumInvoices: 2`. Owner 2 stays `pending`. The worker checks the owner, ID, calculation revision and input digest before calling `work_request(1, "march")`. A fresh FastAPI process reads both receipts. There is no second POST for owner 1.
+Expect owner 1 to go from `pending` to `succeeded` with `minimumInvoices: 2`. Owner 2 stays `pending`. The worker checks the owner, ID, calculation revision and input digest before pickup. A fresh FastAPI process reads both receipts. There is no second POST for owner 1.
 
 The trial uses synthetic approvals and a temporary SQLite queue. It takes no arguments, opens no port and removes the queue on exit. For an existing job, [check or finish one approved report](#finish-one-approved-report) with your copied runner. A general worker can pick up a different customer’s report first.
 
@@ -140,17 +141,17 @@ The [project skill](skills/fastapi-background-tasks/SKILL.md) gives the agent a 
 With GitHub CLI 2.94.0, preview the guide.
 
 ```sh
-gh skill preview primitivesystemsdev/gh-fastapi-worker fastapi-background-tasks@v1.10.0
+gh skill preview primitivesystemsdev/gh-fastapi-worker fastapi-background-tasks@v1.11.0
 ```
 
 Check `gh skill list` in a trusted Git project for an existing copy. To install the guide for Codex, run the following commands. For Claude Code, replace `codex` with `claude-code` in both.
 
 ```sh
-gh skill install primitivesystemsdev/gh-fastapi-worker fastapi-background-tasks --pin v1.10.0 --agent codex --scope project
+gh skill install primitivesystemsdev/gh-fastapi-worker fastapi-background-tasks --pin v1.11.0 --agent codex --scope project
 gh skill list --scope project --agent codex --json skillName,version,pinned
 ```
 
-Look for `fastapi-background-tasks`, version `v1.10.0` and `"pinned":true`. This adds instructions to the project. To run the comparison, [install the extension](#install) separately.
+Look for `fastapi-background-tasks`, version `v1.11.0` and `"pinned":true`. This adds instructions to the project. To run the comparison, [install the extension](#install) separately.
 
 ## Try a report in the Full Stack FastAPI Template
 
@@ -177,19 +178,19 @@ gh release download fastapi-postgres-worker-e0ca0c25 \
   --repo primitivesystemsdev/examples --pattern fastapi-postgres-worker.zip
 ```
 
-Keep the file zipped. In the same shell, choose one setup command. If you have v1.10.0, v1.9.0, v1.8.0, v1.7.1, v1.7.0, v1.6.1 or v1.6.0, use
+Keep the file zipped. In the same shell, choose one setup command. If you have v1.11.0, v1.10.0, v1.9.0, v1.8.0, v1.7.1, v1.7.0, v1.6.1 or v1.6.0, use
 
 ```sh
 report_dir=
 gh fastapi-worker init-postgres && report_dir="$PWD/fastapi-postgres-worker"
 ```
 
-With an older extension or without GitHub CLI, keep your setup and use uvx. Review [v1.10.0](https://github.com/primitivesystemsdev/gh-fastapi-worker/tree/v1.10.0) first. This command may download the source, Python and build dependencies.
+With an older extension or without GitHub CLI, keep your setup and use uvx. Review [v1.11.0](https://github.com/primitivesystemsdev/gh-fastapi-worker/tree/v1.11.0) first. This command may download the source, Python and build dependencies.
 
 ```sh
 report_dir=
 uvx --isolated --python 3.14 \
-  --from 'git+https://github.com/primitivesystemsdev/gh-fastapi-worker@v1.10.0' \
+  --from 'git+https://github.com/primitivesystemsdev/gh-fastapi-worker@v1.11.0' \
   primitive-fastapi-worker init-postgres && report_dir="$PWD/fastapi-postgres-worker"
 ```
 
@@ -253,6 +254,22 @@ gh fastapi-worker check
 `check` compares the eight files without importing your project. Other files are ignored. A mismatch after you edit the calculation is expected. It tells you that the files differ from this version of the extension. Keep your changes and the version that owns any pending jobs.
 
 If the name is taken, copy the checked folder into your app under an **unused** package name before creating a queue. For example, with `settlement_jobs/`, import `reports` from `settlement_jobs.routes` and run `python3 -EB -m unittest -v settlement_jobs.test_jobs` from its parent. Use that name throughout the [router guide](report_jobs/README.md), including the `init` and `work` commands. Skip the optional runner below. It imports `report_jobs` by name.
+
+### Try your own report
+
+Two customers ask for a sales total called `may`. Can a worker finish just the second request after the caller loses the reply?
+
+Use [v1.11.0](#install) for a **new** trial. Look for `Jobs.work_approved` in `gh fastapi-worker --help`. Copies through v1.10.0 lack this method. Keep those copies and queues in place. You can also [generate the files from this checkout](#try-it-without-github-cli) in a separate directory.
+
+After [creating and checking the package](#add-the-worker-to-your-app), review [the test](report_jobs/test_jobs.py). In the fresh directory containing `report_jobs/`, use a trusted Python environment with FastAPI, Pydantic 2 and HTTPX.
+
+```sh
+python3 -EsB -m unittest -v report_jobs.test_jobs.ReportsTest.test_custom_report
+```
+
+Expect one passing test. Both customers submitted `{"amounts":[17,23]}`. A separate worker finishes owner 7’s report and a fresh app reads `{"total":40}`. Owner 8’s earlier report stays pending until ordinary pickup. The test uses a temporary queue and synthetic approvals.
+
+To [adapt the calculation](report_jobs/README.md#adapt-the-calculation), bind your Pydantic model with `batch_model` and use a fresh queue. To [pick one pending report](report_jobs/README.md#finish-just-this-owners-report), stop other workers and pass the server’s original approval to `Jobs.work_approved`. The optional runner’s `--finish-approved` is for the bundled invoice calculation only.
 
 ### Wait for a new request
 
@@ -397,7 +414,7 @@ uv run --isolated --no-project --python 3.13 --with fastapi==0.168.3 --with http
   python -EB -m unittest -v report_jobs.test_jobs
 ```
 
-Expect five passing tests. Two customers use the same ID for different invoices. Each gets their own answer from FastAPI after two workers run in sequence. The requests run in memory without opening a port.
+Expect six passing tests with this checkout, including [the custom report](#try-your-own-report). The v1.10.0 package has five. No test opens a port.
 
 ### Connect the routes
 
@@ -416,6 +433,6 @@ python3 -EBS -m unittest -v test_run_worker
 
 ## Source and license
 
-This extension, its tests and the bundled example use the [MIT license](LICENSE). The eight files in `report_jobs/` come from the [Primitive Systems FastAPI example](https://github.com/primitivesystemsdev/examples/tree/ffc9d9e4d06dde5526e9c52862c42204d6fa44e8/python/first_worker/app_jobs) and its [license](https://github.com/primitivesystemsdev/examples/blob/ffc9d9e4d06dde5526e9c52862c42204d6fa44e8/python/LICENSE). The [source README](https://github.com/primitivesystemsdev/examples/blob/ffc9d9e4d06dde5526e9c52862c42204d6fa44e8/README.md#license) lists the Python files covered by that notice.
+This extension, its tests and the bundled example use the [MIT license](LICENSE). The eight files in `report_jobs/` come from the [Primitive Systems FastAPI example](https://github.com/primitivesystemsdev/examples/tree/dda84d396db470d98535420c7660cadd59888095/python/first_worker/app_jobs) and its [license](https://github.com/primitivesystemsdev/examples/blob/dda84d396db470d98535420c7660cadd59888095/python/LICENSE). The [source README](https://github.com/primitivesystemsdev/examples/blob/dda84d396db470d98535420c7660cadd59888095/README.md#license) lists the Python files covered by that notice.
 
 [run_worker.py](run_worker.py) and [test_run_worker.py](test_run_worker.py) are adapted from [our FastAPI starter](https://github.com/primitivesystemsdev/fastapi-background-worker/tree/1a832dbaf0989403a30b15d0c7a11004501f9fc7) under the [same license](https://github.com/primitivesystemsdev/fastapi-background-worker/blob/1a832dbaf0989403a30b15d0c7a11004501f9fc7/LICENSE).

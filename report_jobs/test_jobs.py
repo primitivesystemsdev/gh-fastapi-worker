@@ -2,19 +2,22 @@
 
 import asyncio
 import hashlib
+import json
 import shutil
 import sqlite3
 import subprocess
 import sys
 import unittest
 from contextlib import contextmanager
+from importlib import import_module
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, mkdtemp
 from unittest.mock import MagicMock, call, patch
 from uuid import UUID
 
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from pydantic import BaseModel, ConfigDict, Field
 
 from .jobs import Jobs, encode
 from .routes import reports
@@ -160,6 +163,108 @@ class ReportsTest(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(jobs.work_one())
             self.assertEqual(jobs.read(other, "march")["state"], "succeeded")
             self.assertEqual(jobs.read(1, "april"), second)
+
+    async def test_custom_report(self):
+        class Sales(BaseModel):
+            model_config = ConfigDict(strict=True, extra="forbid")
+            amounts: list[int] = Field(min_length=1, max_length=100)
+
+        with TemporaryDirectory() as tmp:
+            # Adapt a private copy, leaving the invoice calculation intact.
+            package = Path(mkdtemp(prefix="_sales_", dir=tmp))
+            for name in ("__init__.py", "__main__.py", "jobs.py", "routes.py"):
+                shutil.copyfile(Path(__file__).with_name(name), package / name)
+            (Path(tmp) / "sales.py").write_text("def total(amounts): return sum(amounts)\n")
+            (package / "calculation.py").write_text(
+                'from sales import total\n'
+                'def calculate(batch): return {"total": total(batch["amounts"])}\n'
+            )
+            with patch.dict(sys.modules), patch.object(sys, "path", [tmp, *sys.path]):
+                sales = import_module(f"{package.name}.routes")
+
+            path = Path(tmp) / "sales.sqlite"
+            jobs = sales.Jobs(path)
+            jobs.init()
+            data = {"amounts": [17, 23]}
+            approval = (7, "may", jobs.revision, data)
+            grants = [approval, (8, "may", jobs.revision, data)]
+
+            def approved(owner, key, revision, batch):
+                allowed = (owner, key, revision, batch) in grants
+                batch["amounts"].append(999)  # Cannot change the approved snapshot.
+                return allowed
+
+            def client(owner=7):
+                app = FastAPI()
+                app.include_router(sales.reports(path, lambda: owner, approved, batch_model=Sales))
+                return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+
+            url = "/reports/may"
+            async with client(8) as api:
+                self.assertEqual((await api.post(url, json=data)).status_code, 202)
+                earlier = (await api.get(url)).json()
+            async with client() as api:
+                self.assertEqual((await api.get(url)).status_code, 404)
+                for invalid in (["17", 23], [10**700] * 100):  # Wrong type, then >64 KiB.
+                    rejected = await api.post(url, json={"amounts": invalid})
+                    self.assertEqual(rejected.status_code, 422)
+                self.assertEqual((await api.post(url, json=data)).status_code, 202)
+            grants.clear()
+            # Recover from the original approval, without using the POST response.
+            async with client() as api:
+                pending = (await api.get(url)).json()
+                self.assertEqual(pending["state"], "pending")
+                self.assertEqual(pending["revision"], approval[2])
+                self.assertEqual(pending, earlier)  # Only the signed-in owner differs.
+                digest = hashlib.sha256(encode(data).encode()).hexdigest()
+                self.assertEqual(pending["inputSha256"], digest)
+
+            with patch.object(jobs, "_run") as run:
+                for mismatch in (
+                    (9, "may", jobs.revision, data),
+                    (7, "june", jobs.revision, data),
+                    (7, "may", "0" * 64, data),
+                    (7, "may", jobs.revision, {"amounts": [23, 17]}),
+                ):
+                    with self.assertRaises(sales.Conflict):
+                        jobs.work_approved(*mismatch)
+                with patch.object(jobs, "revision", "different"):
+                    with self.assertRaises(sales.Conflict):
+                        jobs.work_approved(*approval)
+                    with self.assertRaises(sales.Conflict):
+                        jobs.work_approved(7, "may", jobs.revision, data)
+                run.assert_not_called()
+
+            worker = (
+                "import json, sys\n"
+                "from importlib import import_module\n"
+                "jobs = import_module(sys.argv[1] + '.jobs').Jobs(sys.argv[2])\n"
+                "print(jobs.work_approved(*json.load(sys.stdin)))\n"
+            )
+            done = await asyncio.to_thread(
+                subprocess.run,
+                [sys.executable, "-EsB", "-c", worker, package.name, str(path)],
+                cwd=tmp, input=json.dumps(approval), capture_output=True, text=True,
+                check=True, timeout=15,
+            )
+            self.assertEqual(done.stdout, "True\n")
+            with patch.object(jobs, "_run") as run:
+                self.assertFalse(jobs.work_approved(*approval))
+                run.assert_not_called()
+            async with client(8) as api:
+                self.assertEqual((await api.get(url)).json(), earlier)
+            async with client() as api:
+                self.assertEqual((await api.post(url, json=data)).status_code, 403)
+                saved = (await api.get(url)).json()
+                self.assertEqual(saved, {**pending, "state": "succeeded", "result": {"total": 40}})
+
+            # Ordinary FIFO pickup can still finish the older request.
+            await asyncio.to_thread(
+                subprocess.run,
+                [sys.executable, "-EsB", "-m", package.name, "work", str(path)],
+                cwd=tmp, check=True, timeout=15,
+            )
+            self.assertEqual(jobs.read(8, "may")["state"], "succeeded")
 
     async def test_handoff(self):
         with TemporaryDirectory() as tmp:

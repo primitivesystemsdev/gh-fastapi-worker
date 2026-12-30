@@ -10,7 +10,7 @@ from uuid import UUID
 
 
 class Conflict(Exception):
-    """This owner already used the request ID for different work."""
+    """The saved request and the supplied approval do not match."""
 
 
 READONLY_ROLLBACK = getattr(sqlite3, "SQLITE_READONLY_ROLLBACK", 776)
@@ -139,6 +139,25 @@ class Jobs:
             WHERE owner=? AND request_id=? AND revision=? AND result IS NULL
         """, (owner_key(owner), key, self.revision))
         return self._run(job)
+
+    def work_approved(self, owner, key, revision, batch):
+        """Run one exact approval. Return False only if its answer is already saved."""
+        identity = owner_key(owner)
+        if type(key) is not str or not key:
+            raise ValueError("Expected a nonempty request ID.")
+        if type(revision) is not str or revision != self.revision:
+            raise Conflict
+        data = encode(batch)
+        row = self._fetch_one("""
+            SELECT result IS NULL FROM app_jobs
+            WHERE owner=? AND request_id=? AND revision=? AND payload=?
+        """, (identity, key, revision, data))
+        if row is None:
+            raise Conflict
+        if not row[0]:
+            return False
+        # The normal conditional update checks the same snapshot after calculation.
+        return self._run((identity, key, data))
 
     def _run(self, job):
         if not job:

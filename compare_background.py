@@ -180,7 +180,7 @@ def receipts(work, both=False):
 
 def finish_one(work, revision):
     """Check owner 1's saved request against the approval before pickup."""
-    from report_jobs.jobs import Jobs, encode
+    from report_jobs.jobs import Conflict, Jobs, encode
 
     jobs = Jobs(Path(work, "jobs.db"))
     saved = jobs.read(1, KEY)
@@ -191,7 +191,11 @@ def finish_one(work, revision):
         "inputSha256": hashlib.sha256(encode(BATCH).encode()).hexdigest(),
     }:
         raise RuntimeError("The saved receipt does not match the approval")
-    if not jobs.work_request(1, KEY):
+    try:
+        picked_up = jobs.work_approved(1, KEY, revision, BATCH)
+    except Conflict:
+        raise RuntimeError("The approval no longer matches the saved request") from None
+    if not picked_up:
         raise RuntimeError("No pickup")
     print(json.dumps(saved))
 

@@ -197,6 +197,7 @@ class ExtensionTests(unittest.TestCase):
             with self.subTest(args=args):
                 output = self.succeeds(*args)
                 self.assertIn("init-full-stack", output)
+                self.assertIn("Jobs.work_approved", output)
                 self.assertIn(FULL_STACK + ".zip", output)
                 for command in ("demo", "init", "init-postgres", "check", "compare", "recover"):
                     self.assertIn(command, output)
@@ -246,6 +247,7 @@ class ExtensionTests(unittest.TestCase):
         before = set(self.cwd.iterdir())
         output = self.succeeds("init")
         self.assertIn(PACKAGE, output)
+        self.assertIn("Adapt the calculation", output)
         self.assertTrue(output.replace(PACKAGE, "").strip(" \n./"), "missing next step")
         package = self.cwd / PACKAGE
         self.assertEqual(set(self.cwd.iterdir()) - before, {package})
@@ -472,6 +474,22 @@ class ExtensionTests(unittest.TestCase):
             "owner": 1, "before": "pending", "after": "succeeded", "minimumInvoices": 2,
             "otherOwner": 2, "otherBefore": "pending", "otherAfter": "pending",
         })
+
+    def test_recover_stops_if_approval_no_longer_matches_at_pickup(self):
+        from unittest.mock import patch
+        from compare_background import BATCH, KEY, finish_one
+        from report_jobs.jobs import Conflict, Jobs
+
+        jobs = Jobs(self.root / "jobs.db")
+        jobs.init()
+        earlier = jobs.submit(2, KEY, BATCH)
+        pending = jobs.submit(1, KEY, BATCH)
+        with patch.object(Jobs, "work_approved", side_effect=Conflict) as pickup:
+            with self.assertRaisesRegex(RuntimeError, "approval no longer matches"):
+                finish_one(self.root, jobs.revision)
+        pickup.assert_called_once_with(1, KEY, jobs.revision, BATCH)
+        self.assertEqual(jobs.read(1, KEY), pending)
+        self.assertEqual(jobs.read(2, KEY), earlier)
 
     def test_recover_checks_approval_before_work(self):
         from compare_background import BATCH, KEY, finish_one
