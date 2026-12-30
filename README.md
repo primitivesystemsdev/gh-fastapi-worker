@@ -280,7 +280,7 @@ Two customers ask for a sales total called `may`. Can a worker finish just the s
 
 Use [v1.12.0](#install) for a **new** trial. An existing v1.11.0 also works. Look for `Jobs.work_approved` in `gh fastapi-worker --help`. Copies through v1.10.0 lack this method. Keep those copies and queues in place. You can also [generate the files from this checkout](#try-it-without-github-cli) in a separate directory.
 
-After [creating and checking the package](#add-the-worker-to-your-app), review [the test](report_jobs/test_jobs.py). In the fresh directory containing `report_jobs/`, use a trusted Python environment with FastAPI, Pydantic 2 and HTTPX.
+After [creating and checking the package](#add-the-worker-to-your-app) in a fresh private directory, [check your edited function with just Python](#check-your-edited-function) or try the sample first. For [the sample test](report_jobs/test_jobs.py), use a trusted Python environment with FastAPI, Pydantic 2 and HTTPX.
 
 ```sh
 python3 -EsB -m unittest -v report_jobs.test_jobs.ReportsTest.test_custom_report
@@ -288,7 +288,44 @@ python3 -EsB -m unittest -v report_jobs.test_jobs.ReportsTest.test_custom_report
 
 Expect one passing test. Both customers submitted `{"amounts":[17,23]}`. A separate worker finishes owner 7’s report and a fresh app reads `{"total":40}`. Owner 8’s earlier report stays pending until ordinary pickup. The test uses a temporary queue and synthetic approvals.
 
-To [adapt the calculation](report_jobs/README.md#adapt-the-calculation), bind your Pydantic model with `batch_model` and use a fresh queue. To [pick one pending report](report_jobs/README.md#finish-just-this-owners-report), stop other workers and pass the server’s original approval to `Jobs.work_approved`. The optional runner’s `--finish-approved` is for the bundled invoice calculation only.
+#### Check your edited function
+
+The test above creates its own `sales.py` and `calculation.py`. It can pass even if your total ignores refunds.
+
+In the fresh trial folder, follow [Adapt the calculation](report_jobs/README.md#adapt-the-calculation) to create `sales.py` beside `report_jobs/` and replace only `report_jobs/calculation.py` with the sales adapter. Skip the router mount. Review both files before running this in Bash or Zsh. Use only pure standard-library code and synthetic data.
+
+```sh
+python3 -ISB - <<'PY'
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+if not Path("report_jobs/__init__.py").is_file():
+    raise SystemExit("Run from the folder containing your edited report_jobs/.")
+sys.path.insert(0, str(Path.cwd()))
+from report_jobs.jobs import Jobs, encode
+
+batch = {"amounts": [17, -5, 23]}
+expected = {"total": 35}
+with TemporaryDirectory() as tmp:
+    db = Path(tmp).resolve() / "trial.sqlite"
+    jobs = Jobs(db)
+    jobs.init()
+    earlier = jobs.submit(8, "may", batch)
+    jobs.submit(7, "may", batch)
+    jobs.work_approved(7, "may", jobs.revision, batch)
+    reopened = Jobs(db)
+    if reopened.read(8, "may") != earlier:
+        raise SystemExit("The other customer's report changed.")
+    if encode(reopened.read(7, "may")["result"]) != encode(expected):
+        raise SystemExit("Saved result differs from the expected answer.")
+print("The edited worker matched. Owner 8 is still pending.")
+PY
+```
+
+For your own calculation, change `batch` to a validated example and `expected` to an answer you worked out independently. Run the block again for a new temporary queue. This checks the local calculation and pickup in one process. It skips HTTP and sign-in. A `KeyError` for `payment` usually means the invoice calculation is still in place.
+
+When you mount the route, bind your Pydantic model with `batch_model` and use a fresh queue. To [pick one pending report](report_jobs/README.md#finish-just-this-owners-report), stop other workers and pass the server’s original approval to `Jobs.work_approved`. The optional runner’s `--finish-approved` is for the bundled invoice calculation only.
 
 ### Wait for a new request
 
