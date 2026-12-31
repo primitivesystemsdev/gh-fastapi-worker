@@ -53,7 +53,7 @@ Use macOS or Linux with `env -S`, [GitHub CLI](https://cli.github.com/) and Pyth
 Check the installed version with `gh extension list`. The extension has no `--version` flag. For a new install, run this from a trusted directory using your usual GitHub CLI account. The download needs GitHub.
 
 ```sh
-gh extension install primitivesystemsdev/gh-fastapi-worker --pin v1.12.0
+gh extension install primitivesystemsdev/gh-fastapi-worker --pin v1.12.1
 ```
 
 Keep v1.2.0 or v1.3.0 for `compare` and the original demo. For `recover`, v1.4.0 also works. Version 1.5.0 added `--confirm` to the runner. Version 1.6.0 added `init-postgres`. Version 1.6.1 fixes a SQLite receipt error in new copies of `report_jobs`. Version 1.7.0 added `init-full-stack` for the Full Stack FastAPI Template. Version 1.7.1 stops before creating a package that could hide a local Python module. [Version 1.8.0](https://github.com/primitivesystemsdev/gh-fastapi-worker/tree/v1.8.0) added [a check for the downloaded report](#check-a-downloaded-json-receipt) to new runner copies. Version 1.10.0 can [check a saved invoice CSV](#check-a-saved-invoice-csv). Version 1.9.0 added [one-report pickup](#finish-one-approved-report) to new runner copies. If you want to keep an older install, [try it with uvx](#recover-one-report-after-a-lost-202). GitHub CLI may show a [short commit ID](skills/fastapi-background-tasks/SKILL.md#check-the-source-first). Version 1.1.0 added `compare`. Version 1.0.0 still supports `demo`, `init` and `check`. For another version or source, check its instructions first.
@@ -96,7 +96,7 @@ The trial uses synthetic approvals and a temporary SQLite queue. It takes no arg
 
 ## Try an invoice CSV download
 
-Two customers request `march`. Can each download the right answer when they come back? Use [v1.12.0](#install) in a fresh private directory outside your app. Check that `gh fastapi-worker --help` lists `init-invoice-csv` first.
+Two customers request `march`. Can each download the right answer when they come back? Use [v1.12.1](#install) in a fresh private directory outside your app. Check that `gh fastapi-worker --help` lists `init-invoice-csv` first.
 
 ```sh
 gh fastapi-worker init-invoice-csv
@@ -160,17 +160,17 @@ The [project skill](skills/fastapi-background-tasks/SKILL.md) gives the agent a 
 With GitHub CLI 2.94.0, preview the guide.
 
 ```sh
-gh skill preview primitivesystemsdev/gh-fastapi-worker fastapi-background-tasks@v1.12.0
+gh skill preview primitivesystemsdev/gh-fastapi-worker fastapi-background-tasks@v1.12.1
 ```
 
 Check `gh skill list` in a trusted Git project for an existing copy. To install the guide for Codex, run the following commands. For Claude Code, replace `codex` with `claude-code` in both.
 
 ```sh
-gh skill install primitivesystemsdev/gh-fastapi-worker fastapi-background-tasks --pin v1.12.0 --agent codex --scope project
+gh skill install primitivesystemsdev/gh-fastapi-worker fastapi-background-tasks --pin v1.12.1 --agent codex --scope project
 gh skill list --scope project --agent codex --json skillName,version,pinned
 ```
 
-Look for `fastapi-background-tasks`, version `v1.12.0` and `"pinned":true`. This adds instructions to the project. To run the comparison, [install the extension](#install) separately.
+Look for `fastapi-background-tasks`, version `v1.12.1` and `"pinned":true`. This adds instructions to the project. To run the comparison, [install the extension](#install) separately.
 
 ## Try a report in the Full Stack FastAPI Template
 
@@ -197,7 +197,7 @@ gh release download fastapi-postgres-worker-e0ca0c25 \
   --repo primitivesystemsdev/examples --pattern fastapi-postgres-worker.zip
 ```
 
-Keep the file zipped. In the same shell, choose one setup command. If you have v1.12.0, v1.11.0, v1.10.0, v1.9.0, v1.8.0, v1.7.1, v1.7.0, v1.6.1 or v1.6.0, use
+Keep the file zipped. In the same shell, choose one setup command. If you have v1.12.1, v1.12.0, v1.11.0, v1.10.0, v1.9.0, v1.8.0, v1.7.1, v1.7.0, v1.6.1 or v1.6.0, use
 
 ```sh
 report_dir=
@@ -278,7 +278,7 @@ If the name is taken, copy the checked folder into your app under an **unused** 
 
 Two customers ask for a sales total called `may`. Can a worker finish just the second request after the caller loses the reply?
 
-Use [v1.12.0](#install) for a **new** trial. An existing v1.11.0 also works. Look for `Jobs.work_approved` in `gh fastapi-worker --help`. Copies through v1.10.0 lack this method. Keep those copies and queues in place. You can also [generate the files from this checkout](#try-it-without-github-cli) in a separate directory.
+Use [v1.12.1](#install) for a **new** trial. Existing v1.12.0 and v1.11.0 installs also work. Look for `Jobs.work_approved` in `gh fastapi-worker --help`. Copies through v1.10.0 lack this method. Keep those copies and queues in place. You can also [generate the files from this checkout](#try-it-without-github-cli) in a separate directory.
 
 After [creating and checking the package](#add-the-worker-to-your-app) in a fresh private directory, [check your edited function with just Python](#check-your-edited-function) or try the sample first. For [the sample test](report_jobs/test_jobs.py), use a trusted Python environment with FastAPI, Pydantic 2 and HTTPX.
 
@@ -353,6 +353,8 @@ Set `REPORT_DB` to the app's original absolute SQLite path. Set `APPROVAL` to a 
 ```sh
 python3 -EBS run_worker.py "$REPORT_DB" --check-approved < "$APPROVAL"
 ```
+
+Keep the database in place while the worker runs. Stop all workers before restoring a backup. Starting with v1.12.1, the runner checks the original revision and ordered batch again when it picks up the job. Earlier runners could finish a different batch if a backup was restored between the two checks.
 
 This reads one receipt without picking up work. For `pending`, only if the operator wants this exact report and no other worker is running, run
 

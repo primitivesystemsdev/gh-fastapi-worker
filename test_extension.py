@@ -16,7 +16,7 @@ TOOL, PACKAGE = "gh-fastapi-worker", "report_jobs"
 POSTGRES = "fastapi-postgres-worker"
 FULL_STACK = "fastapi-template-reports"
 RUNNER = "run_worker.py"
-RUNNER_SHA256 = "710fe7d494e16050bb1b868360394a8484b1156a47e076cc3ba10cce779e16b2"
+RUNNER_SHA256 = "cd9846c7e926f86e3fa8cca809c81a8e7334b3b74f1caf769b779f4ea1417c98"
 MARKER = "PRIVATE-MARKER-7f3a"
 EXPECTED = {
     "id": "march",

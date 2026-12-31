@@ -231,7 +231,7 @@ def approved_report(queue, *, finish):
         if result is None:
             if not finish:
                 return "pending"
-            if not queue.work_request(owner, key):
+            if not queue.work_approved(owner, key, snapshot["revision"], snapshot["batch"]):
                 raise QueueError("No pickup. Check the original receipt before continuing.")
             result = matched_result()
         invoice_answer(result, count)
