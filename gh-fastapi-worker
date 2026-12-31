@@ -27,6 +27,8 @@ RUNNER = "run_worker.py"
 RUNNER_SHA256 = "cd9846c7e926f86e3fa8cca809c81a8e7334b3b74f1caf769b779f4ea1417c98"
 POSTGRES = "fastapi-postgres-worker"
 POSTGRES_SHA256 = "33f295d886480f9875ec589d25c84ec0c1721268a368f2a1421452e7db51df2a"
+POSTGRES_CSV = "fastapi-csv-worker"
+POSTGRES_CSV_SHA256 = "e6bd5b07f96bdb5723e55089f719d794dff99fe135cbb967488a91572bce8ac0"
 FULL_STACK = "fastapi-template-reports"
 FULL_STACK_SHA256 = "efa8093893b24998c40e616f5378baa9cd68d4a13e97f493a14586804a6d2f32"
 # SHA-256 of sorted-path shasum -a 256 lines for the 0.0.10 --invoice-csv output.
@@ -48,6 +50,7 @@ Commands:
   init          Create ./report_jobs without overwriting anything
   init-invoice-csv Create ./invoice-demo with a download route and test, without running it
   init-postgres Verify and unpack ./fastapi-postgres-worker.zip without running it
+  init-postgres-csv  Verify and unpack ./fastapi-csv-worker.zip without starting Docker
   init-full-stack  Verify and unpack ./fastapi-template-reports.zip without running it
   check         Compare ./report_jobs with the bundled files without running them
   add-runner    Add ./run_worker.py for ongoing work without starting it
@@ -55,6 +58,8 @@ Commands:
 
 For init-postgres, download fastapi-postgres-worker.zip separately from
 https://github.com/primitivesystemsdev/examples/releases/tag/fastapi-postgres-worker-e0ca0c25
+For init-postgres-csv, download fastapi-csv-worker.zip from
+https://github.com/primitivesystemsdev/examples/releases/tag/fastapi-csv-worker-c264b811
 For init-full-stack, download fastapi-template-reports.zip from
 https://github.com/primitivesystemsdev/examples/releases/tag/fastapi-template-reports-691756d6
 The runner commands need an unedited ./report_jobs and never open a queue.
@@ -310,6 +315,26 @@ def init_postgres(_bundle):
     )
 
 
+def init_postgres_csv(_bundle):
+    reports = f"{POSTGRES_CSV}/postgres_reports"
+    readings = f"{reports}/readings"
+    unpack_verified(POSTGRES_CSV, POSTGRES_CSV_SHA256, {
+        POSTGRES_CSV: {"LICENSE"},
+        f"{POSTGRES_CSV}/first_worker": {"__init__.py"},
+        f"{POSTGRES_CSV}/first_worker/app_jobs": {"__init__.py", "calculation.py", "jobs.py"},
+        reports: {"__init__.py", "db.py", "service.py"},
+        readings: {"__init__.py", "routes.py", "schema.sql", "service.py", "worker.py"},
+        f"{readings}/compose": {
+            "Dockerfile", "Dockerfile.dockerignore", "README.md", "api.py",
+            "compose.yaml", "demo.py", "requirements.txt", "seed.sql",
+        },
+    })
+    return (
+        f"Verified the ZIP and created {POSTGRES_CSV}. No containers were started.\n"
+        f"Review {readings}/compose/README.md before starting the export."
+    )
+
+
 def init_full_stack(_bundle):
     python = f"{FULL_STACK}/python"
     unpack_verified(FULL_STACK, FULL_STACK_SHA256, {
@@ -483,6 +508,7 @@ def run(args):
         "init": init,
         "init-invoice-csv": init_invoice_csv,
         "init-postgres": init_postgres,
+        "init-postgres-csv": init_postgres_csv,
         "init-full-stack": init_full_stack,
         "check": check,
         "add-runner": add_runner,

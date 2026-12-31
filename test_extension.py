@@ -14,6 +14,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 TOOL, PACKAGE = "gh-fastapi-worker", "report_jobs"
 POSTGRES = "fastapi-postgres-worker"
+POSTGRES_CSV = "fastapi-csv-worker"
 FULL_STACK = "fastapi-template-reports"
 RUNNER = "run_worker.py"
 RUNNER_SHA256 = "cd9846c7e926f86e3fa8cca809c81a8e7334b3b74f1caf769b779f4ea1417c98"
@@ -198,6 +199,8 @@ class ExtensionTests(unittest.TestCase):
                 output = self.succeeds(*args)
                 self.assertIn("init-full-stack", output)
                 self.assertIn("init-invoice-csv", output)
+                self.assertIn("init-postgres-csv", output)
+                self.assertIn("fastapi-csv-worker-c264b811", output)
                 self.assertIn("Jobs.work_approved", output)
                 self.assertIn(FULL_STACK + ".zip", output)
                 for command in ("demo", "init", "init-postgres", "check", "compare", "recover"):
@@ -215,6 +218,7 @@ class ExtensionTests(unittest.TestCase):
             ("check", "extra"),
             ("init", "check"),
             ("init-postgres", "other.zip"),
+            ("init-postgres-csv", "other.zip"),
             ("init-full-stack", "other.zip"),
             ("init-invoice-csv", "other"),
             ("compare", "--json"),
@@ -360,9 +364,7 @@ class ExtensionTests(unittest.TestCase):
         self.refuses("init-postgres", self.cwd)
 
     def test_full_stack_only_unpacks_the_template_layout(self):
-        command = "init-full-stack"
-        self.refuses(command, self.cwd)
-        path = self.cwd / (FULL_STACK + ".zip")
+        pin = "efa8093893b24998c40e616f5378baa9cd68d4a13e97f493a14586804a6d2f32"
         folders = {
             "": "LICENSE README.md",
             "python/first_worker/": "__init__.py",
@@ -372,32 +374,59 @@ class ExtensionTests(unittest.TestCase):
                 "__init__.py adapter.py approvals.sql check.py SavedMarchReport.tsx"
             ),
         }
+        self.check_zip_layout("init-full-stack", FULL_STACK, pin, folders, "README.md")
+
+    def test_postgres_csv_only_unpacks_the_compose_layout(self):
+        pin = "e6bd5b07f96bdb5723e55089f719d794dff99fe135cbb967488a91572bce8ac0"
+        folders = {
+            "": "LICENSE",
+            "first_worker/": "__init__.py",
+            "first_worker/app_jobs/": "__init__.py calculation.py jobs.py",
+            "postgres_reports/": "__init__.py db.py service.py",
+            "postgres_reports/readings/": "__init__.py routes.py schema.sql service.py worker.py",
+            "postgres_reports/readings/compose/": (
+                "Dockerfile Dockerfile.dockerignore README.md api.py compose.yaml "
+                "demo.py requirements.txt seed.sql"
+            ),
+        }
+        self.check_zip_layout(
+            "init-postgres-csv", POSTGRES_CSV, pin, folders,
+            "postgres_reports/readings/compose/README.md",
+        )
+
+    def check_zip_layout(self, command, project, pin, folders, readme):
+        self.refuses(command, self.cwd)
+        path = self.cwd / (project + ".zip")
         files = [folder + name for folder, names in folders.items() for name in names.split()]
         script = self.deploy / TOOL
         original = script.read_text()
-        pin = "efa8093893b24998c40e616f5378baa9cd68d4a13e97f493a14586804a6d2f32"
+        self.assertIn(pin, original)
 
         def fixture(names):
             with zipfile.ZipFile(path, "w") as archive:
                 for name in names:
-                    archive.writestr(f"{FULL_STACK}/{name}", self.hostile)
+                    archive.writestr(f"{project}/{name}", self.hostile)
             return hashlib.sha256(path.read_bytes()).hexdigest()
 
         fixture(files)
         self.refuses(command, self.cwd)
-        # A checksum match alone cannot admit a missing or renamed file.
-        for extra in ([], ["python/postgres_reports/full_stack/other.tsx"]):
-            partial = fixture(files[:-1] + extra)
+        # A matching checksum cannot admit missing, renamed or extra files.
+        last = Path(files[-1])
+        other = str(last.with_name("other" + last.suffix))
+        for names in (files[:-1], files[:-1] + [other], files + [other]):
+            partial = fixture(names)
             script.write_text(original.replace(pin, partial))
             self.refuses(command, self.cwd)
 
         script.write_text(original.replace(pin, fixture(files)))
-        self.assertIn(f"{FULL_STACK}/README.md", self.succeeds(command))
-        target = self.cwd / FULL_STACK
+        self.assertIn(f"{project}/{readme}", self.succeeds(command))
+        target = self.cwd / project
         actual = [str(p.relative_to(target)) for p in target.rglob("*") if p.is_file()]
         self.assertCountEqual(actual, files)
         for name in files:
             self.assertEqual((target / name).read_text(), self.hostile)
+        self.refuses(command, self.cwd)
+        (target / readme).write_text("local edits")
         self.refuses(command, self.cwd)
 
     def test_check_tolerates_unrelated_files(self):
