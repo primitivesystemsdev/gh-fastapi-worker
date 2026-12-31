@@ -87,6 +87,35 @@ class WorkerTest(unittest.TestCase):
         other = json.dumps({**approval, "owner": str(first)}).encode()
         self.assertEqual(self.confirm("--check-approved", data=other), "pending")
 
+    def test_finish_does_not_process_another_snapshot_restored_before_pickup(self):
+        self.jobs.submit(1, "march", BATCH)
+        backup = Jobs(self.root / "snapshot.sqlite")
+        backup.init()
+        saved = backup.submit(1, "march", {"payment": 125, "invoices": [125]})
+        approval = {"owner": 1, "id": "march", "revision": self.jobs.revision, "batch": BATCH}
+        # Simulate an in-place SQLite restore after the receipt lookup. The
+        # filename, inode, owner, request ID and calculation revision all match.
+        program = """
+import sys
+from run_worker import Jobs, Queue, main
+
+lookup = Queue.receipt_row
+def restore(self, *args):
+    row = lookup(self, *args)
+    Queue.receipt_row = lookup
+    with Jobs(sys.argv[2]).connect("ro") as source, self.connect() as destination:
+        source.backup(destination)
+    return row
+Queue.receipt_row = restore
+main([sys.argv[1], "--finish-approved"])
+"""
+        result = subprocess.run(
+            [sys.executable, "-EBS", "-c", program, str(self.path), str(backup.path)],
+            cwd=ROOT, input=json.dumps(approval), text=True, capture_output=True, timeout=5,
+        )
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(self.jobs.read(1, "march"), saved)
+
     def test_reject_mismatched_or_ambiguous_approval_without_writing(self):
         self.jobs.submit(1, "private-id", BATCH)
         approval = {"owner": 1, "id": "private-id", "revision": self.jobs.revision, "batch": BATCH}
