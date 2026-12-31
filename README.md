@@ -6,7 +6,7 @@ Can a customer close the app after handing you a slow calculation? [Install the 
 - **Already have a Python function?** [Try a sales total for two customers](#try-your-own-report) with the editable SQLite router.
 - **Need an invoice CSV after restart?** [Test two downloads with the same report ID](#try-an-invoice-csv-download).
 - **API and worker on different machines?** [Try the Postgres example](#use-postgresql-without-a-shared-disk) if both can reach the same primary. Skip the SQLite demo.
-- **Exporting a CSV from PostgreSQL?** [Download the Docker Compose example](https://github.com/primitivesystemsdev/examples/releases/tag/fastapi-csv-worker-c264b811). Restart FastAPI after it saves the request, then run the worker and verify all 1,001 rows.
+- **Exporting a CSV from PostgreSQL?** [Set up the Docker Compose example](#export-a-csv-from-postgresql). Restart FastAPI after it saves the request, then run the worker and verify all 1,001 rows.
 - **Lost a reply?** Check the original [SQLite receipt](#read-the-sample-receipt) or [Postgres report](#recover-the-postgresql-report) before setup. Switching databases won’t move a saved job.
 
 With the extension installed, try one job in a temporary SQLite queue.
@@ -54,7 +54,7 @@ Use macOS or Linux with `env -S`, [GitHub CLI](https://cli.github.com/) and Pyth
 Check the installed version with `gh extension list`. The extension has no `--version` flag. For a new install, run this from a trusted directory using your usual GitHub CLI account. The download needs GitHub.
 
 ```sh
-gh extension install primitivesystemsdev/gh-fastapi-worker --pin v1.12.1
+gh extension install primitivesystemsdev/gh-fastapi-worker --pin v1.13.0
 ```
 
 Keep v1.2.0 or v1.3.0 for `compare` and the original demo. For `recover`, v1.4.0 also works. Version 1.5.0 added `--confirm` to the runner. Version 1.6.0 added `init-postgres`. Version 1.6.1 fixes a SQLite receipt error in new copies of `report_jobs`. Version 1.7.0 added `init-full-stack` for the Full Stack FastAPI Template. Version 1.7.1 stops before creating a package that could hide a local Python module. [Version 1.8.0](https://github.com/primitivesystemsdev/gh-fastapi-worker/tree/v1.8.0) added [a check for the downloaded report](#check-a-downloaded-json-receipt) to new runner copies. Version 1.10.0 can [check a saved invoice CSV](#check-a-saved-invoice-csv). Version 1.9.0 added [one-report pickup](#finish-one-approved-report) to new runner copies. If you want to keep an older install, [try it with uvx](#recover-one-report-after-a-lost-202). GitHub CLI may show a [short commit ID](skills/fastapi-background-tasks/SKILL.md#check-the-source-first). Version 1.1.0 added `compare`. Version 1.0.0 still supports `demo`, `init` and `check`. For another version or source, check its instructions first.
@@ -97,7 +97,7 @@ The trial uses synthetic approvals and a temporary SQLite queue. It takes no arg
 
 ## Try an invoice CSV download
 
-Two customers request `march`. Can each download the right answer when they come back? Use [v1.12.1](#install) in a fresh private directory outside your app. Check that `gh fastapi-worker --help` lists `init-invoice-csv` first.
+Two customers request `march`. Can each download the right answer when they come back? Use [v1.13.0](#install) in a fresh private directory outside your app. Check that `gh fastapi-worker --help` lists `init-invoice-csv` first.
 
 ```sh
 gh fastapi-worker init-invoice-csv
@@ -161,17 +161,17 @@ The [project skill](skills/fastapi-background-tasks/SKILL.md) gives the agent a 
 With GitHub CLI 2.94.0, preview the guide.
 
 ```sh
-gh skill preview primitivesystemsdev/gh-fastapi-worker fastapi-background-tasks@v1.12.1
+gh skill preview primitivesystemsdev/gh-fastapi-worker fastapi-background-tasks@v1.13.0
 ```
 
 Check `gh skill list` in a trusted Git project for an existing copy. To install the guide for Codex, run the following commands. For Claude Code, replace `codex` with `claude-code` in both.
 
 ```sh
-gh skill install primitivesystemsdev/gh-fastapi-worker fastapi-background-tasks --pin v1.12.1 --agent codex --scope project
+gh skill install primitivesystemsdev/gh-fastapi-worker fastapi-background-tasks --pin v1.13.0 --agent codex --scope project
 gh skill list --scope project --agent codex --json skillName,version,pinned
 ```
 
-Look for `fastapi-background-tasks`, version `v1.12.1` and `"pinned":true`. This adds instructions to the project. To run the comparison, [install the extension](#install) separately.
+Look for `fastapi-background-tasks`, version `v1.13.0` and `"pinned":true`. This adds instructions to the project. To run the comparison, [install the extension](#install) separately.
 
 ## Try a report in the Full Stack FastAPI Template
 
@@ -187,6 +187,22 @@ gh release download fastapi-template-reports-691756d6 \
 
 The second command verifies the local ZIP and creates a new `fastapi-template-reports/` directory. It leaves your app and database alone. Read `fastapi-template-reports/README.md` for the separate check with a clean template backend, Python 3.14 and disposable PostgreSQL. The check uses two synthetic owners and recovers a lost reply.
 
+## Export a CSV from PostgreSQL
+
+**Already saved `daily-1` or lost the reply?** Stay in the original Compose project and [check the request](https://github.com/primitivesystemsdev/examples/blob/c264b811466b744909bea51f8c508519a9eb314f/python/postgres_reports/readings/compose/README.md#recover-a-request). Stopping or recreating its database loses the demo queue.
+
+For a new trial, [install v1.13.0](#install). Check that `gh fastapi-worker --help` lists `init-postgres-csv`. In a fresh private directory outside your app, download the [example](https://github.com/primitivesystemsdev/examples/releases/tag/fastapi-csv-worker-c264b811) and check it before starting Docker.
+
+```sh
+gh release download fastapi-csv-worker-c264b811 \
+  --repo primitivesystemsdev/examples --pattern fastapi-csv-worker.zip &&
+  gh fastapi-worker init-postgres-csv
+```
+
+The extension checks the SHA-256 and all 21 filenames before creating `fastapi-csv-worker/`. It refuses to overwrite an existing folder. It never starts a container or opens a database.
+
+Open `fastapi-csv-worker/postgres_reports/readings/compose/README.md` and review the services. With Docker Compose, save a request and restart FastAPI **before** starting the worker. You should find the same pending request, then download both parts and verify all 1,001 rows. A second account gets a 404.
+
 ## Use PostgreSQL without a shared disk
 
 If the app and the worker can reach the same PostgreSQL primary, they can run on separate machines. Save the approved invoice amounts before FastAPI returns 202. A Python process picks up the job. Use this for short, repeatable calculations. It holds a row lock while it works. For a long job, use a worker with a renewable lease.
@@ -198,7 +214,7 @@ gh release download fastapi-postgres-worker-e0ca0c25 \
   --repo primitivesystemsdev/examples --pattern fastapi-postgres-worker.zip
 ```
 
-Keep the file zipped. In the same shell, choose one setup command. If you have v1.12.1, v1.12.0, v1.11.0, v1.10.0, v1.9.0, v1.8.0, v1.7.1, v1.7.0, v1.6.1 or v1.6.0, use
+Keep the file zipped. In the same shell, choose one setup command. If you have v1.13.0, v1.12.1, v1.12.0, v1.11.0, v1.10.0, v1.9.0, v1.8.0, v1.7.1, v1.7.0, v1.6.1 or v1.6.0, use
 
 ```sh
 report_dir=
@@ -279,7 +295,7 @@ If the name is taken, copy the checked folder into your app under an **unused** 
 
 Two customers ask for a sales total called `may`. Can a worker finish just the second request after the caller loses the reply?
 
-Use [v1.12.1](#install) for a **new** trial. Existing v1.12.0 and v1.11.0 installs also work. Look for `Jobs.work_approved` in `gh fastapi-worker --help`. Copies through v1.10.0 lack this method. Keep those copies and queues in place. You can also [generate the files from this checkout](#try-it-without-github-cli) in a separate directory.
+Use [v1.13.0](#install) for a **new** trial. Existing v1.12.1, v1.12.0 and v1.11.0 installs also work. Look for `Jobs.work_approved` in `gh fastapi-worker --help`. Copies through v1.10.0 lack this method. Keep those copies and queues in place. You can also [generate the files from this checkout](#try-it-without-github-cli) in a separate directory.
 
 After [creating and checking the package](#add-the-worker-to-your-app) in a fresh private directory, [check your edited function with just Python](#check-your-edited-function) or try the sample first. For [the sample test](report_jobs/test_jobs.py), use a trusted Python environment with FastAPI, Pydantic 2 and HTTPX.
 
