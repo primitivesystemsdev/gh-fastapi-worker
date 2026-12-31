@@ -6,6 +6,7 @@ Can a customer close the app after handing you a slow calculation? [Install the 
 - **Already have a Python function?** [Try a sales total for two customers](#try-your-own-report) with the editable SQLite router.
 - **Need an invoice CSV after restart?** [Test two downloads with the same report ID](#try-an-invoice-csv-download).
 - **API and worker on different machines?** [Try the Postgres example](#use-postgresql-without-a-shared-disk) if both can reach the same primary. Skip the SQLite demo.
+- **Exporting a CSV from PostgreSQL?** [Download the Docker Compose example](https://github.com/primitivesystemsdev/examples/releases/tag/fastapi-csv-worker-c264b811). Restart FastAPI after it saves the request, then run the worker and verify all 1,001 rows.
 - **Lost a reply?** Check the original [SQLite receipt](#read-the-sample-receipt) or [Postgres report](#recover-the-postgresql-report) before setup. Switching databases won’t move a saved job.
 
 With the extension installed, try one job in a temporary SQLite queue.
